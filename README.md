@@ -29,19 +29,48 @@ There is no daemon, hosted mailbox, MCP server, or permanent localhost service.
 
 <table>
 <tr>
-<td align="center" width="33%"><b>Windows</b><br><sub>x64 / ARM64 · PowerShell</sub></td>
-<td align="center" width="33%"><b>macOS</b><br><sub>Apple silicon / Intel</sub></td>
-<td align="center" width="33%"><b>Linux</b><br><sub>x64 / ARM64</sub></td>
-</tr>
-<tr>
-<td><pre>irm https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.ps1 | iex</pre></td>
-<td colspan="2"><pre>curl -fsSL https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.sh | sh</pre></td>
+<td align="center" width="33%">
+<img src="docs/assets/windows.svg" width="72" height="72" alt=""><br>
+<b>Windows</b><br><br>
+<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice_windows_amd64.zip"><img src="docs/assets/download-windows.svg" width="220" alt="Download MailSplice for Windows"></a><br>
+<sub>Windows 10 / 11 · x64 · <code>.zip</code></sub>
+</td>
+<td align="center" width="33%">
+<img src="docs/assets/macos.svg" width="72" height="72" alt=""><br>
+<b>macOS</b><br><br>
+<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice_darwin_arm64.tar.gz"><img src="docs/assets/download-macos.svg" width="220" alt="Download MailSplice for macOS"></a><br>
+<sub>Apple silicon · <code>.tar.gz</code></sub>
+</td>
+<td align="center" width="33%">
+<img src="docs/assets/linux.svg" width="72" height="72" alt=""><br>
+<b>Linux</b><br><br>
+<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice_linux_amd64.tar.gz"><img src="docs/assets/download-linux.svg" width="220" alt="Download MailSplice for Linux"></a><br>
+<sub>x64 · <code>.tar.gz</code></sub>
+</td>
 </tr>
 </table>
 
-The installer downloads the matching release archive, requires a matching entry
-in `SHA256SUMS`, installs `mailsplice`, and runs `mailsplice doctor --install`.
-It does not install Go or ask for administrator access on Windows.
+The buttons download the most common portable build for each platform. For Intel
+macOS, Windows ARM64, Linux ARM64, and previous versions, see
+[Releases](https://github.com/Quentin-BRG/MailSplice/releases).
+
+For automatic operating-system and architecture selection, use the installer:
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.ps1 | iex
+```
+
+**macOS / Linux**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.sh | sh
+```
+
+The installer requires a matching entry in `SHA256SUMS`, installs `mailsplice`,
+and runs `mailsplice doctor --install`. It does not install Go or ask for
+administrator access on Windows.
 
 Install, then start:
 
@@ -371,6 +400,20 @@ MailSplice is an Apache-2.0 fork of
 [`nonozone/MailCli`](https://github.com/nonozone/MailCli). The Git history and
 required attribution are preserved; see [`UPSTREAM.md`](UPSTREAM.md),
 [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+---
+
+## Acknowledgements
+
+MailSplice was co-designed and co-developed with the assistance of
+GPT-5.6 Sol by OpenAI and Claude Opus 5 by Anthropic.
+
+A special thank you to [`nonozone`](https://github.com/nonozone), the original
+developer of [MailCli](https://github.com/nonozone/MailCli), and to its
+contributors. Their work provided the foundation from which MailSplice grew.
+
+The platform artwork used in the install section comes from Weave; its sources
+and licenses are documented in [`docs/assets/CREDITS.md`](docs/assets/CREDITS.md).
 
 ## License
 
