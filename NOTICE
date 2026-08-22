@@ -11,3 +11,9 @@ upstream MCP and local web surfaces.
 
 MailSplice and the upstream work are distributed under the Apache License,
 Version 2.0. See LICENSE, UPSTREAM.md, and THIRD_PARTY_NOTICES.md.
+
+The native packaging pipeline and Release workflow are adapted from Weave
+(https://github.com/Quentin-BRG/weave). Those source files are distributed under
+the Mozilla Public License 2.0; see packaging/LICENSE-MPL-2.0.txt. This
+file-level license does not change the Apache-2.0 license of the MailSplice
+application code.

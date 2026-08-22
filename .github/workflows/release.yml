@@ -1,12 +1,22 @@
 name: Release
 
+# This Source Code Form is subject to the terms of the Mozilla Public License,
+# v. 2.0. See packaging/LICENSE-MPL-2.0.txt. It is adapted from Weave's release
+# workflow; MailSplice's application code remains Apache-2.0.
+# Native packages are built and tested on their own operating systems. Portable
+# archives remain available, but the primary downloads are the .exe, .pkg and
+# .deb artifacts produced below.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Existing tag to build (dry run; no release is published)"
+      ref:
+        description: "Branch, commit, or tag to build without publishing"
+        required: true
+        default: "main"
+      version:
+        description: "Version to embed, for example 1.0.1"
         required: true
 
 permissions:
@@ -16,14 +26,42 @@ jobs:
   validate:
     name: Validate
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+      - name: Resolve version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            version="${INPUT_VERSION#v}"
+          else
+            case "$REF_NAME" in
+              v*) version="${REF_NAME#v}" ;;
+              *) echo "::error::release tags must start with v"; exit 1 ;;
+            esac
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$'; then
+            echo "::error::invalid release version: $version"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          case "$version" in
+            *-*) echo "prerelease=true" >>"$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >>"$GITHUB_OUTPUT" ;;
+          esac
       - name: Formatting
         run: test -z "$(gofmt -l .)"
       - name: Vet
@@ -33,8 +71,8 @@ jobs:
       - name: Build
         run: go build ./cmd/mailsplice
 
-  build:
-    name: ${{ matrix.goos }}/${{ matrix.goarch }}
+  portable:
+    name: Portable ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: validate
     runs-on: ubuntu-latest
     strategy:
@@ -50,7 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -60,16 +98,17 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
-          VERSION: ${{ github.event.inputs.tag || github.ref_name }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist/package
           output=dist/package/mailsplice
           if [ "$GOOS" = windows ]; then output="$output.exe"; fi
           go build -trimpath \
-            -ldflags="-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=${VERSION}" \
+            -ldflags="-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=v${VERSION}" \
             -o "$output" ./cmd/mailsplice
           cp LICENSE README.md UPSTREAM.md dist/package/
+          cp packaging/LICENSE-MPL-2.0.txt dist/package/PACKAGING_LICENSE_MPL-2.0.txt
           test ! -f NOTICE || cp NOTICE dist/package/
           test ! -f THIRD_PARTY_NOTICES.md || cp THIRD_PARTY_NOTICES.md dist/package/
       - name: Package
@@ -87,32 +126,33 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: mailsplice_${{ matrix.goos }}_${{ matrix.goarch }}
+          name: portable_${{ matrix.goos }}_${{ matrix.goarch }}
           path: dist/mailsplice_${{ matrix.goos }}_${{ matrix.goarch }}.${{ matrix.extension }}
           if-no-files-found: error
 
-  verify-linux:
-    name: Verify Linux package
-    needs: build
+  verify-portable-linux:
+    name: Verify portable Linux archive
+    needs: portable
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: mailsplice_linux_amd64
+          name: portable_linux_amd64
       - run: |
+          set -euo pipefail
           mkdir package
           tar -xzf mailsplice_linux_amd64.tar.gz -C package
           package/mailsplice --version
           package/mailsplice doctor --install --json | grep -q '"ready": true'
 
-  verify-windows:
-    name: Verify Windows package
-    needs: build
+  verify-portable-windows:
+    name: Verify portable Windows archive
+    needs: portable
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: mailsplice_windows_amd64
+          name: portable_windows_amd64
       - shell: pwsh
         run: |
           Expand-Archive mailsplice_windows_amd64.zip package
@@ -120,12 +160,203 @@ jobs:
           $report = package\mailsplice.exe doctor --install --json | ConvertFrom-Json
           if (-not $report.ready) { throw "installation self-check failed" }
 
+  package-windows:
+    name: Windows installer
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build x64 binary
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = '0'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $ldflags = '-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=v${{ needs.validate.outputs.version }}'
+          go build -trimpath -ldflags=$ldflags -o dist\mailsplice.exe ./cmd/mailsplice
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          packaging\windows\build.ps1 `
+            -Binary dist\mailsplice.exe `
+            -OutputDir dist `
+            -Version '${{ needs.validate.outputs.version }}'
+      - name: Install and verify
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process -Wait -FilePath dist\MailSpliceSetup-x64.exe `
+            -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log'
+          $app = "$env:LOCALAPPDATA\Programs\MailSplice"
+          foreach ($name in @('mailsplice.exe','LICENSE.txt','README.md','NOTICE',
+                              'UPSTREAM.md','THIRD_PARTY_NOTICES.md',
+                              'PACKAGING_LICENSE_MPL-2.0.txt','install-check.log')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $app $name))) { throw "missing $name" }
+          }
+          $userPath = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path).Path
+          if ($userPath -notlike "*$app*") { throw 'installer did not update the user PATH' }
+          & (Join-Path $app 'mailsplice.exe') --version
+          $report = & (Join-Path $app 'mailsplice.exe') doctor --install --json | ConvertFrom-Json
+          if (-not $report.ready) { throw 'installed self-check failed' }
+          Get-Content -LiteralPath (Join-Path $app 'install-check.log')
+      - name: Uninstall and verify
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Programs\MailSplice"
+          $uninstaller = Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' | Select-Object -First 1
+          if (-not $uninstaller) { throw 'uninstaller was not created' }
+          Start-Process -Wait -FilePath $uninstaller.FullName `
+            -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          Start-Sleep -Seconds 5
+          if (Test-Path -LiteralPath (Join-Path $app 'mailsplice.exe')) { throw 'binary survived uninstall' }
+          $userPath = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction SilentlyContinue).Path
+          if ($userPath -like '*Programs\MailSplice*') { throw 'uninstaller left MailSplice on PATH' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native_windows
+          path: dist/MailSpliceSetup-x64.exe
+          if-no-files-found: error
+
+  package-macos:
+    name: macOS universal package
+    needs: validate
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build both architectures
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/arm64 dist/amd64
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
+            -ldflags="-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=v${VERSION}" \
+            -o dist/arm64/mailsplice ./cmd/mailsplice
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath \
+            -ldflags="-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=v${VERSION}" \
+            -o dist/amd64/mailsplice ./cmd/mailsplice
+          lipo -create dist/arm64/mailsplice dist/amd64/mailsplice \
+            -output dist/mailsplice-universal
+          lipo -archs dist/mailsplice-universal
+      - name: Build package
+        run: packaging/macos/build-pkg.sh dist/mailsplice-universal dist '${{ needs.validate.outputs.version }}'
+      - name: Install and verify
+        run: |
+          set -euo pipefail
+          sudo installer -pkg dist/MailSplice-macos-universal.pkg -target / -verbose
+          test -x /usr/local/bin/mailsplice
+          test -f /usr/local/share/doc/mailsplice/LICENSE
+          test -f /usr/local/share/doc/mailsplice/PACKAGING_LICENSE_MPL-2.0.txt
+          architectures="$(lipo -archs /usr/local/bin/mailsplice)"
+          case " $architectures " in *" arm64 "*) ;; *) exit 1 ;; esac
+          case " $architectures " in *" x86_64 "*) ;; *) exit 1 ;; esac
+          /usr/local/bin/mailsplice --version
+          /usr/local/bin/mailsplice doctor --install --json | python3 -c \
+            'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r["ready"] else 1)'
+          pkgutil --pkg-info com.github.quentin-brg.mailsplice
+          pkgutil --check-signature dist/MailSplice-macos-universal.pkg || true
+      - name: Remove test installation
+        run: |
+          sudo rm -f /usr/local/bin/mailsplice
+          sudo rm -rf /usr/local/share/doc/mailsplice
+          sudo pkgutil --forget com.github.quentin-brg.mailsplice
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native_macos
+          path: dist/MailSplice-macos-universal.pkg
+          if-no-files-found: error
+
+  package-linux:
+    name: Linux ${{ matrix.goarch }} package
+    needs: validate
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          go build -trimpath \
+            -ldflags="-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=v${VERSION}" \
+            -o dist/mailsplice ./cmd/mailsplice
+      - name: Build deb
+        run: packaging/linux/build-deb.sh dist/mailsplice dist '${{ needs.validate.outputs.version }}' '${{ matrix.goarch }}'
+      - name: Inspect package
+        run: |
+          set -euo pipefail
+          package="dist/mailsplice-linux-${{ matrix.goarch }}.deb"
+          dpkg-deb --info "$package"
+          dpkg-deb --contents "$package"
+          test "$(dpkg-deb -f "$package" Architecture)" = '${{ matrix.goarch }}'
+      - name: Install and remove amd64 package
+        if: matrix.goarch == 'amd64'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./dist/mailsplice-linux-amd64.deb
+          mailsplice --version
+          test -f /usr/share/doc/mailsplice/PACKAGING_LICENSE_MPL-2.0.txt
+          mailsplice doctor --install --json | python3 -c \
+            'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r["ready"] else 1)'
+          dpkg-query -L mailsplice
+          sudo apt-get remove -y mailsplice
+          test ! -e /usr/bin/mailsplice
+      - name: Verify arm64 payload
+        if: matrix.goarch == 'arm64'
+        run: |
+          set -euo pipefail
+          mkdir extracted
+          dpkg-deb -x dist/mailsplice-linux-arm64.deb extracted
+          test -f extracted/usr/share/doc/mailsplice/PACKAGING_LICENSE_MPL-2.0.txt
+          file extracted/usr/bin/mailsplice | grep -q 'ARM aarch64'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native_linux_${{ matrix.goarch }}
+          path: dist/mailsplice-linux-${{ matrix.goarch }}.deb
+          if-no-files-found: error
+
   publish:
     name: Publish release
-    needs: [build, verify-linux, verify-windows]
+    needs:
+      - validate
+      - portable
+      - verify-portable-linux
+      - verify-portable-windows
+      - package-windows
+      - package-macos
+      - package-linux
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: staging
@@ -136,20 +367,33 @@ jobs:
           find staging -type f -exec mv {} dist/ \;
           cd dist
           for asset in \
+            MailSpliceSetup-x64.exe MailSplice-macos-universal.pkg \
+            mailsplice-linux-amd64.deb mailsplice-linux-arm64.deb \
             mailsplice_linux_amd64.tar.gz mailsplice_linux_arm64.tar.gz \
             mailsplice_darwin_amd64.tar.gz mailsplice_darwin_arm64.tar.gz \
             mailsplice_windows_amd64.zip mailsplice_windows_arm64.zip; do
             test -s "$asset" || { echo "::error::$asset is missing"; exit 1; }
           done
-          sha256sum mailsplice_* > SHA256SUMS
+          sha256sum -- * >SHA256SUMS
           cat SHA256SUMS
+      - name: Compose release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/releases/generate-notes" \
+            -f tag_name="${{ github.ref_name }}" --jq .body >notes.md
+          printf '\n' >>notes.md
+          cat packaging/release-notes-footer.md >>notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           prerelease=""
-          case "${{ github.ref_name }}" in *-*) prerelease="--prerelease" ;; esac
+          if [ '${{ needs.validate.outputs.prerelease }}' = true ]; then
+            prerelease="--prerelease"
+          fi
           gh release create "${{ github.ref_name }}" \
-            --title "MailSplice ${{ github.ref_name }}" \
-            --generate-notes $prerelease dist/*
+            --title "MailSplice v${{ needs.validate.outputs.version }}" \
+            --notes-file notes.md $prerelease dist/*

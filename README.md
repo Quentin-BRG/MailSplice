@@ -32,27 +32,30 @@ There is no daemon, hosted mailbox, MCP server, or permanent localhost service.
 <td align="center" width="33%">
 <img src="docs/assets/windows.svg" width="72" height="72" alt=""><br>
 <b>Windows</b><br><br>
-<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice_windows_amd64.zip"><img src="docs/assets/download-windows.svg" width="220" alt="Download MailSplice for Windows"></a><br>
-<sub>Windows 10 / 11 · x64 · <code>.zip</code></sub>
+<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/MailSpliceSetup-x64.exe"><img src="docs/assets/download-windows.svg" width="220" alt="Download MailSplice for Windows"></a><br>
+<sub>Windows 10 / 11 · x64 · <code>.exe</code></sub>
 </td>
 <td align="center" width="33%">
 <img src="docs/assets/macos.svg" width="72" height="72" alt=""><br>
 <b>macOS</b><br><br>
-<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice_darwin_arm64.tar.gz"><img src="docs/assets/download-macos.svg" width="220" alt="Download MailSplice for macOS"></a><br>
-<sub>Apple silicon · <code>.tar.gz</code></sub>
+<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/MailSplice-macos-universal.pkg"><img src="docs/assets/download-macos.svg" width="220" alt="Download MailSplice for macOS"></a><br>
+<sub>Universal · Apple silicon &amp; Intel · <code>.pkg</code></sub>
 </td>
 <td align="center" width="33%">
 <img src="docs/assets/linux.svg" width="72" height="72" alt=""><br>
 <b>Linux</b><br><br>
-<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice_linux_amd64.tar.gz"><img src="docs/assets/download-linux.svg" width="220" alt="Download MailSplice for Linux"></a><br>
-<sub>x64 · <code>.tar.gz</code></sub>
+<a href="https://github.com/Quentin-BRG/MailSplice/releases/latest/download/mailsplice-linux-amd64.deb"><img src="docs/assets/download-linux.svg" width="220" alt="Download MailSplice for Linux"></a><br>
+<sub>Debian / Ubuntu · x64 · <code>.deb</code></sub>
 </td>
 </tr>
 </table>
 
-The buttons download the most common portable build for each platform. For Intel
-macOS, Windows ARM64, Linux ARM64, and previous versions, see
-[Releases](https://github.com/Quentin-BRG/MailSplice/releases).
+Each native package installs the `mailsplice` command, puts it on the standard
+platform path, includes the license and attribution files, and runs
+`mailsplice doctor --install` before reporting success. Go is not required.
+
+Windows ARM64, Linux ARM64, portable archives, and previous versions are
+available under [Releases](https://github.com/Quentin-BRG/MailSplice/releases).
 
 For automatic operating-system and architecture selection, use the installer:
 
@@ -68,9 +71,9 @@ irm https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.ps1 | 
 curl -fsSL https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.sh | sh
 ```
 
-The installer requires a matching entry in `SHA256SUMS`, installs `mailsplice`,
-and runs `mailsplice doctor --install`. It does not install Go or ask for
-administrator access on Windows.
+These script installers select the operating system and architecture, require a
+matching entry in `SHA256SUMS`, and install into a user directory. The native
+Windows installer likewise requires no administrator access.
 
 Install, then start:
 
@@ -82,15 +85,29 @@ mailsplice account add
 <details>
 <summary><b>Installed files and removal</b></summary>
 
-**Windows.** The default location is
-`%LOCALAPPDATA%\Programs\MailSplice\mailsplice.exe`; the installer adds that
-directory to the user `PATH`. Remove the binary and its `PATH` entry with:
+**Windows.** `MailSpliceSetup-x64.exe` installs into
+`%LOCALAPPDATA%\Programs\MailSplice\`, adds that directory to the user `PATH`,
+and registers MailSplice under **Settings → Apps → Installed apps**. Remove it
+from there. If you used the PowerShell script installer instead, remove its
+binary and `PATH` entry with:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.ps1))) -Uninstall
 ```
 
-**macOS / Linux.** The default is `~/.local/bin/mailsplice`. Remove it with:
+**macOS.** The native package installs `/usr/local/bin/mailsplice` and
+`/usr/local/share/doc/mailsplice/`. Remove it with:
+
+```bash
+sudo rm -f /usr/local/bin/mailsplice
+sudo rm -rf /usr/local/share/doc/mailsplice
+sudo pkgutil --forget com.github.quentin-brg.mailsplice
+```
+
+**Debian / Ubuntu.** Remove the native package with `sudo apt remove mailsplice`.
+
+The shell script installer instead uses `~/.local/bin/mailsplice`. Remove that
+portable installation with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Quentin-BRG/MailSplice/main/install.sh | sh -s -- --uninstall
@@ -104,9 +121,13 @@ the policy, the local index and audit logs.
 <details>
 <summary><b>Unsigned builds and checksums</b></summary>
 
-MailSplice release archives are not code-signed or notarized yet. Every release
-publishes `SHA256SUMS`, and both installers refuse to continue without a valid
-digest. Direct downloads can be checked with:
+`MailSpliceSetup-x64.exe` is not code-signed, so Windows SmartScreen may require
+**More info → Run anyway**. `MailSplice-macos-universal.pkg` is not signed with a
+Developer ID and is not notarized; open it with **Control-click → Open** or allow
+it under **System Settings → Privacy & Security** after the first attempt.
+
+Every release publishes `SHA256SUMS`; the script installers refuse to continue
+without a valid digest. Direct downloads can be checked with:
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing  # Linux
@@ -127,8 +148,9 @@ go build -trimpath -o mailsplice ./cmd/mailsplice
 ./mailsplice doctor --install
 ```
 
-Release archives are produced by
-[`.github/workflows/release.yml`](.github/workflows/release.yml).
+Native packages and portable archives are produced and installation-tested by
+the [Release workflow](.github/workflows/release.yml). See
+[`packaging/README.md`](packaging/README.md) for the exact layouts and tooling.
 
 </details>
 

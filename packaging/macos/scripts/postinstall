@@ -1,0 +1,21 @@
+#!/bin/sh
+# The macOS Installer runs this installation-only self-check as root.
+# This Source Code Form is subject to the Mozilla Public License, v. 2.0.
+# See packaging/LICENSE-MPL-2.0.txt. Adapted from Weave's packaging pipeline.
+set -eu
+
+prefix="${3:-/}usr/local"
+prefix="$(printf '%s' "$prefix" | sed 's|//|/|g')"
+mailsplice="$prefix/bin/mailsplice"
+
+if [ ! -x "$mailsplice" ]; then
+  echo "mailsplice: $mailsplice is missing after installation." >&2
+  exit 1
+fi
+if "$mailsplice" doctor --install; then
+  exit 0
+fi
+
+echo "mailsplice: the installation self-check failed." >&2
+echo "mailsplice: please report this at https://github.com/Quentin-BRG/MailSplice/issues" >&2
+exit 1
