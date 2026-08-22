@@ -156,6 +156,24 @@ the [Release workflow](.github/workflows/release.yml). See
 
 ---
 
+## Agent plugin
+
+The companion [mailsplice-plugin](https://github.com/Quentin-BRG/mailsplice-plugin)
+teaches Codex and other Agent Plugins clients to use the CLI's structured output,
+qualified message IDs, untrusted-email boundary, and policy approval flow. It
+adds no MCP server and receives no mailbox credentials; install the MailSplice
+CLI first, then add the plugin in Codex:
+
+```bash
+codex plugin marketplace add Quentin-BRG/mailsplice-plugin
+codex plugin add mailsplice@mailsplice
+```
+
+Start a new Codex task after installation so the skill is loaded into fresh
+context.
+
+---
+
 ## Quick start
 
 ### 1. Add a mailbox
