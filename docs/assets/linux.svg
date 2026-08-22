@@ -3,12 +3,12 @@
   <!-- Tux by Larry Ewing (lewing@isc.tamu.edu) and The GIMP; SVG by Simon Budig and Anja Gerwinski.
        Commons "Tux.svg", licensed Attribution (CC BY). See CREDITS.md in this directory. -->
   <defs>
-    <linearGradient id="weave-tile" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="platform-tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#FDFEFF"/>
       <stop offset="1" stop-color="#EDF1F7"/>
     </linearGradient>
   </defs>
-  <rect x="1.5" y="1.5" width="93" height="93" rx="22" fill="url(#weave-tile)" stroke="#C9D2E0" stroke-width="1.5"/>
+  <rect x="1.5" y="1.5" width="93" height="93" rx="22" fill="url(#platform-tile)" stroke="#C9D2E0" stroke-width="1.5"/>
   <svg x="23.5" y="19" width="49" height="58" viewBox="0 0 216 256"><title>Tux</title>
 	<defs id="tux_fx">
 		<linearGradient id="gradient_belly_shadow">

@@ -1,8 +1,7 @@
 # Asset credits
 
-The platform marks used in the README download section are third-party artwork,
-embedded unmodified inside a tile originally designed for
-[Weave](https://github.com/Quentin-BRG/weave).
+The platform marks used in the README download section are third-party artwork
+embedded inside MailSplice's download tiles.
 
 | Asset | Source | Author | License |
 | --- | --- | --- | --- |
@@ -19,8 +18,6 @@ used solely to identify the operating system each download targets; MailSplice
 is not affiliated with, endorsed by, or sponsored by any of them.
 
 The download buttons (`download-*.svg`) and surrounding platform tiles are
-original Weave artwork copied unmodified from commit
-[`3963617`](https://github.com/Quentin-BRG/weave/commit/3963617a2f00be0b57ff6dedbb622abde1d8a32d).
-Those portions remain available under the
+available under the
 [Mozilla Public License 2.0](LICENSE-MPL-2.0.txt); MailSplice's code remains
 licensed under Apache-2.0.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the unsigned MailSplice-macos-universal.pkg.
 # This Source Code Form is subject to the Mozilla Public License, v. 2.0.
-# See packaging/LICENSE-MPL-2.0.txt. Adapted from Weave's packaging pipeline.
+# See packaging/LICENSE-MPL-2.0.txt.
 #
 #   packaging/macos/build-pkg.sh <universal-binary> <output-dir> <version>
 set -euo pipefail

@@ -4,11 +4,9 @@ MailSplice publishes native installers and portable archives from the same tag.
 Nothing is released until every native package has built and its supported
 installation flow has passed.
 
-This packaging pipeline is adapted from
-[Weave](https://github.com/Quentin-BRG/weave). The files under `packaging/` and
-the Release workflow remain available under the file-level
-[Mozilla Public License 2.0](LICENSE-MPL-2.0.txt); MailSplice's application code
-remains Apache-2.0.
+The files under `packaging/` and the Release workflow are available under the
+file-level [Mozilla Public License 2.0](LICENSE-MPL-2.0.txt); MailSplice's
+application code remains Apache-2.0.
 
 | Asset | Tooling | Role |
 | --- | --- | --- |

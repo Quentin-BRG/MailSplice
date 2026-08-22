@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   This Source Code Form is subject to the Mozilla Public License, v. 2.0.
-  See packaging/LICENSE-MPL-2.0.txt. Adapted from Weave's packaging pipeline.
+  See packaging/LICENSE-MPL-2.0.txt.
   The package is intentionally unsigned and not notarized.
 -->
 <installer-gui-script minSpecVersion="2">

@@ -1,8 +1,8 @@
 name: Release
 
 # This Source Code Form is subject to the terms of the Mozilla Public License,
-# v. 2.0. See packaging/LICENSE-MPL-2.0.txt. It is adapted from Weave's release
-# workflow; MailSplice's application code remains Apache-2.0.
+# v. 2.0. See packaging/LICENSE-MPL-2.0.txt. MailSplice's application code
+# remains Apache-2.0.
 # Native packages are built and tested on their own operating systems. Portable
 # archives remain available, but the primary downloads are the .exe, .pkg and
 # .deb artifacts produced below.

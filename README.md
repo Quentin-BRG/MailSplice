@@ -434,9 +434,6 @@ A special thank you to [`nonozone`](https://github.com/nonozone), the original
 developer of [MailCli](https://github.com/nonozone/MailCli), and to its
 contributors. Their work provided the foundation from which MailSplice grew.
 
-The platform artwork used in the install section comes from Weave; its sources
-and licenses are documented in [`docs/assets/CREDITS.md`](docs/assets/CREDITS.md).
-
 ## License
 
 [Apache License 2.0](LICENSE).

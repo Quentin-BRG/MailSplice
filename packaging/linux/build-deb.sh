@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a native Debian/Ubuntu package.
 # This Source Code Form is subject to the Mozilla Public License, v. 2.0.
-# See packaging/LICENSE-MPL-2.0.txt. Adapted from Weave's packaging pipeline.
+# See packaging/LICENSE-MPL-2.0.txt.
 #
 #   packaging/linux/build-deb.sh <binary> <output-dir> <version> <amd64|arm64>
 set -euo pipefail

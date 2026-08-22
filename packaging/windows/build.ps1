@@ -1,6 +1,6 @@
 # Build MailSpliceSetup-x64.exe with Inno Setup 6.
 # This Source Code Form is subject to the Mozilla Public License, v. 2.0.
-# See packaging/LICENSE-MPL-2.0.txt. Adapted from Weave's packaging pipeline.
+# See packaging/LICENSE-MPL-2.0.txt.
 #
 #     pwsh packaging/windows/build.ps1 `
 #       -Binary dist/mailsplice.exe -OutputDir dist -Version 1.0.1
