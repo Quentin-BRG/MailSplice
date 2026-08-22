@@ -180,7 +180,7 @@ jobs:
           $env:GOARCH = 'amd64'
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $ldflags = '-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=v${{ needs.validate.outputs.version }}'
-          go build -trimpath -ldflags=$ldflags -o dist\mailsplice.exe ./cmd/mailsplice
+          go build -trimpath -ldflags $ldflags -o dist\mailsplice.exe ./cmd/mailsplice
       - name: Build Inno Setup installer
         shell: pwsh
         run: |
