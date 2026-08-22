@@ -10,20 +10,20 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nonozone/MailCli/examples/internal/agent"
-	"github.com/nonozone/MailCli/internal/config"
+	"github.com/Quentin-BRG/MailSplice/examples/internal/agent"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
 )
 
 const (
 	canonicalIndexedAt = "2026-03-27T15:11:13Z"
 	canonicalMIMEDate  = "Fri, 27 Mar 2026 15:11:13 +0000"
-	canonicalMessageID = "<generated@mailcli.local>"
-	canonicalIndexPath = "/tmp/mailcli-fixtures-index.json"
+	canonicalMessageID = "<generated@mailsplice.local>"
+	canonicalIndexPath = "/tmp/mailsplice-fixtures-index.json"
 	canonicalConfig    = "examples/config/fixtures-dir.yaml"
 )
 
 type options struct {
-	mailcliBin         string
+	mailspliceBin      string
 	config             string
 	account            string
 	index              string
@@ -64,9 +64,9 @@ func parseArgs() (options, error) {
 	var opts options
 	flags := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
-	flags.StringVar(&opts.mailcliBin, "mailcli-bin", "mailcli", "path to the mailcli binary")
-	flags.StringVar(&opts.config, "config", "", "mailcli config path")
-	flags.StringVar(&opts.account, "account", "", "mailcli account name")
+	flags.StringVar(&opts.mailspliceBin, "mailsplice-bin", "mailsplice", "path to the mailsplice binary")
+	flags.StringVar(&opts.config, "config", "", "mailsplice config path")
+	flags.StringVar(&opts.account, "account", "", "mailsplice account name")
 	flags.StringVar(&opts.index, "index", "", "local index path to build during refresh")
 	flags.StringVar(&opts.outputDir, "output-dir", "", "directory where artifacts should be written")
 	flags.StringVar(&opts.query, "query", "invoice", "thread query used for demo selection")
@@ -125,7 +125,7 @@ func generateArtifacts(opts options, outputDir string) error {
 	}
 	threadItems, ok := threads.([]any)
 	if !ok || len(threadItems) == 0 {
-		return fmt.Errorf("mailcli threads returned no local thread summaries")
+		return fmt.Errorf("mailsplice threads returned no local thread summaries")
 	}
 	selection, ok := threadItems[0].(map[string]any)
 	if !ok {
@@ -180,7 +180,7 @@ func generateArtifacts(opts options, outputDir string) error {
 }
 
 func runCheckMode(opts options) error {
-	tempRoot, err := os.MkdirTemp("", "mailcli-local-thread-demo-")
+	tempRoot, err := os.MkdirTemp("", "mailsplice-local-thread-demo-")
 	if err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func runCheckMode(opts options) error {
 
 func buildSyncCommand(opts options) []string {
 	command := []string{
-		opts.mailcliBin,
+		opts.mailspliceBin,
 		"sync",
 		"--format",
 		"json",
@@ -232,7 +232,7 @@ func buildSyncCommand(opts options) []string {
 
 func buildThreadsCommand(opts options) []string {
 	command := []string{
-		opts.mailcliBin,
+		opts.mailspliceBin,
 		"threads",
 		"--format",
 		"json",
@@ -252,7 +252,7 @@ func buildThreadsCommand(opts options) []string {
 
 func buildThreadCommand(opts options, threadID string) []string {
 	command := []string{
-		opts.mailcliBin,
+		opts.mailspliceBin,
 		"thread",
 		"--format",
 		"json",
@@ -277,8 +277,8 @@ func buildAgentCommand(opts options) []string {
 		exampleRepoRoot(),
 		"run",
 		"./examples/go/agent_thread_assistant",
-		"--mailcli-bin",
-		resolveMaybePath(opts.mailcliBin, opts.workdir),
+		"--mailsplice-bin",
+		resolveMaybePath(opts.mailspliceBin, opts.workdir),
 		"--config",
 		resolvePath(opts.config, opts.workdir),
 		"--account",

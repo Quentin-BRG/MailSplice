@@ -6,8 +6,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/olekukonko/tablewriter"
-	"github.com/nonozone/MailCli/pkg/schema"
 	"gopkg.in/yaml.v3"
 )
 

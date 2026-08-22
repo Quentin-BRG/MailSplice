@@ -38,6 +38,7 @@ type Attachment struct {
 type SendResult struct {
 	OK          bool       `json:"ok" yaml:"ok"`
 	MessageID   string     `json:"message_id,omitempty" yaml:"message_id,omitempty"`
+	QualifiedID string     `json:"qualified_id,omitempty" yaml:"qualified_id,omitempty"`
 	ThreadID    string     `json:"thread_id,omitempty" yaml:"thread_id,omitempty"`
 	Provider    string     `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Account     string     `json:"account,omitempty" yaml:"account,omitempty"`
@@ -54,8 +55,9 @@ type SendError struct {
 // OperationResult is the JSON output of mailbox-mutation commands
 // (delete, move, mark). Extra holds command-specific key/value metadata.
 type OperationResult struct {
-	OK      bool              `json:"ok" yaml:"ok"`
-	ID      string            `json:"id,omitempty" yaml:"id,omitempty"`
-	Account string            `json:"account,omitempty" yaml:"account,omitempty"`
-	Extra   map[string]string `json:"extra,omitempty" yaml:"extra,omitempty"`
+	OK          bool              `json:"ok" yaml:"ok"`
+	ID          string            `json:"id,omitempty" yaml:"id,omitempty"`
+	QualifiedID string            `json:"qualified_id,omitempty" yaml:"qualified_id,omitempty"`
+	Account     string            `json:"account,omitempty" yaml:"account,omitempty"`
+	Extra       map[string]string `json:"extra,omitempty" yaml:"extra,omitempty"`
 }

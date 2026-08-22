@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func FromMessage(message schema.StandardMessage) schema.TriageRecord {

@@ -1,7 +1,7 @@
 {
   "account": "fixtures",
   "fetched_count": 22,
-  "index_path": "/tmp/mailcli-fixtures-index.json",
+  "index_path": "/tmp/mailsplice-fixtures-index.json",
   "indexed_count": 22,
   "listed_count": 22,
   "mailbox": "INBOX",

@@ -4,9 +4,9 @@ Subject: Verify your email address
 Message-ID: <confirm-subscription-123@example.com>
 Date: Sun, 29 Mar 2026 08:15:00 +0000
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-confirm-en"
+Content-Type: multipart/alternative; boundary="mailsplice-confirm-en"
 
---mailcli-confirm-en
+--mailsplice-confirm-en
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -16,7 +16,7 @@ Please verify your email address to confirm your subscription request.
 
 https://example.com/newsletter/verify-email?token=3Dabc123
 
---mailcli-confirm-en
+--mailsplice-confirm-en
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -31,4 +31,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-confirm-en--
+--mailsplice-confirm-en--

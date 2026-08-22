@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 var urlRegex = regexp.MustCompile(`https?://[^\s>"]+`)

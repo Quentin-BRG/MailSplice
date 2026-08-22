@@ -10,7 +10,7 @@ import (
 const TriageContractVersion = "v1"
 
 // TriageRecord keeps deterministic evidence separate from optional heuristic
-// or external enrichment. Core MailCLI commands only create Evidence.
+// or external enrichment. Core MailSplice commands only create Evidence.
 type TriageRecord struct {
 	Version    string            `json:"version" yaml:"version"`
 	Scope      string            `json:"scope" yaml:"scope"`
@@ -47,7 +47,7 @@ type TriageEvidence struct {
 
 // TriageMessageFact is compact deterministic context. It intentionally keeps
 // one entry per message so an earlier request is not hidden by the latest
-// reply. Callers that need full bodies should also load mailcli thread output.
+// reply. Callers that need full bodies should also load mailsplice thread output.
 type TriageMessageFact struct {
 	ID              string   `json:"id" yaml:"id"`
 	From            string   `json:"from,omitempty" yaml:"from,omitempty"`

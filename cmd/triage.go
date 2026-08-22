@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	mailtriage "github.com/nonozone/MailCli/internal/triage"
-	"github.com/nonozone/MailCli/pkg/parser"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	mailtriage "github.com/Quentin-BRG/MailSplice/internal/triage"
+	"github.com/Quentin-BRG/MailSplice/pkg/parser"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newTriageCmd() *cobra.Command {
@@ -71,6 +71,7 @@ func newTriageThreadCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store := mailindex.NewFileStore(indexPath)
+			defer store.Close()
 			messages, err := store.ThreadMessages(mailindex.ThreadMessageQuery{
 				ThreadID: args[0],
 				Account:  account,

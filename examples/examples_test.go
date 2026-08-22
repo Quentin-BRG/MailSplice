@@ -7,20 +7,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestAgentInboxAssistantCapturesVerificationCode(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	cmd := goRunExample(t, repoRoot, "agent_inbox_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--email", filepath.Join(repoRoot, "testdata/emails/verification.eml"),
 	)
 	output, err := cmd.CombinedOutput()
@@ -47,10 +48,10 @@ func TestAgentInboxAssistantCapturesVerificationCode(t *testing.T) {
 
 func TestAgentInboxAssistantBuildsReplyDryRun(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	cmd := goRunExample(t, repoRoot, "agent_inbox_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--email", filepath.Join(repoRoot, "testdata/emails/plaintext.eml"),
 		"--from-address", "support@nono.im",
 		"--reply-text", "Thanks for your email.",
@@ -83,10 +84,10 @@ func TestAgentInboxAssistantBuildsReplyDryRun(t *testing.T) {
 
 func TestAgentInboxAssistantSupportsFixtureDirConfig(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	cmd := goRunExample(t, repoRoot, "agent_inbox_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--config", filepath.Join(repoRoot, "examples/config/fixtures-dir.yaml"),
 		"--account", "fixtures",
 		"--message-id", "invoice.eml",
@@ -106,12 +107,12 @@ func TestAgentInboxAssistantSupportsFixtureDirConfig(t *testing.T) {
 
 func TestAgentThreadAssistantBuildsReplyDryRunFromLocalThread(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
 	indexPath := filepath.Join(t.TempDir(), "index.json")
 
 	cmd := goRunExample(t, repoRoot, "agent_thread_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--config", configPath,
 		"--account", "demo",
 		"--index", indexPath,
@@ -155,12 +156,12 @@ func TestAgentThreadAssistantBuildsReplyDryRunFromLocalThread(t *testing.T) {
 
 func TestAgentThreadAssistantSupportsFixtureDirConfig(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	indexPath := filepath.Join(t.TempDir(), "index.json")
 	expectedFixtures := countFixtureEmails(t, filepath.Join(repoRoot, "testdata", "emails"))
 
 	cmd := goRunExample(t, repoRoot, "agent_thread_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--config", filepath.Join(repoRoot, "examples/config/fixtures-dir.yaml"),
 		"--account", "fixtures",
 		"--index", indexPath,
@@ -186,11 +187,11 @@ func TestAgentThreadAssistantSupportsFixtureDirConfig(t *testing.T) {
 
 func TestAgentThreadAssistantBuildsLocalOnlyReplyDraftWithoutConfig(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	indexPath := agentThreadTestIndex(t)
 
 	cmd := goRunExample(t, repoRoot, "agent_thread_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--index", indexPath,
 		"--skip-sync",
 		"--thread-id", "<root@example.com>",
@@ -227,9 +228,10 @@ func TestAgentThreadAssistantBuildsLocalOnlyReplyDraftWithoutConfig(t *testing.T
 
 func TestAgentThreadAssistantReloadsLatestMessageWhenThreadLimitTruncates(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	indexPath := filepath.Join(t.TempDir(), "index.db")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 	for _, item := range []mailindex.IndexedMessage{
 		{
 			Account: "demo", Mailbox: "INBOX", ID: "msg-root",
@@ -266,7 +268,7 @@ func TestAgentThreadAssistantReloadsLatestMessageWhenThreadLimitTruncates(t *tes
 	}
 
 	cmd := goRunExample(t, repoRoot, "agent_thread_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--index", indexPath,
 		"--skip-sync",
 		"--thread-id", "<root@example.com>",
@@ -304,7 +306,7 @@ func TestAgentThreadAssistantReloadsLatestMessageWhenThreadLimitTruncates(t *tes
 
 func TestAgentThreadAssistantUsesExternalProvider(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	indexPath := agentThreadTestIndex(t)
 	payloadPath := filepath.Join(t.TempDir(), "thread_payload.json")
 	providerPath := writeTempFile(t, "thread_provider.go", `package main
@@ -330,7 +332,7 @@ func main() {
 `)
 
 	cmd := goRunExample(t, repoRoot, "agent_thread_assistant",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--index", indexPath,
 		"--skip-sync",
 		"--thread-id", "<root@example.com>",
@@ -377,7 +379,7 @@ func main() {
 
 func TestTemplateExternalProviderBranches(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	tests := []struct {
 		name     string
@@ -408,7 +410,7 @@ func TestTemplateExternalProviderBranches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			args := []string{
-				"--mailcli-bin", mailcliBin,
+				"--mailsplice-bin", mailspliceBin,
 				"--email", filepath.Join(repoRoot, "testdata/emails", tc.email),
 				"--agent-provider", "external",
 			}
@@ -433,7 +435,7 @@ func TestTemplateExternalProviderBranches(t *testing.T) {
 
 func TestAgentInboxAssistantExternalProviderContractErrors(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	tests := []struct {
 		name       string
@@ -471,7 +473,7 @@ func TestAgentInboxAssistantExternalProviderContractErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			providerPath := writeTempFile(t, "provider.go", tc.source)
 			cmd := goRunExample(t, repoRoot, "agent_inbox_assistant",
-				"--mailcli-bin", mailcliBin,
+				"--mailsplice-bin", mailspliceBin,
 				"--email", filepath.Join(repoRoot, "testdata/emails/plaintext.eml"),
 				"--agent-provider", "external",
 				"--provider-command", "go",
@@ -491,7 +493,7 @@ func TestAgentInboxAssistantExternalProviderContractErrors(t *testing.T) {
 
 func TestOutboundPatternArtifactsCompile(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	tests := []struct {
 		name     string
@@ -552,17 +554,17 @@ func TestOutboundPatternArtifactsCompile(t *testing.T) {
 				"Subject: Weekly parser status",
 				"Content-Type: multipart/alternative;",
 				"<table>",
-				"<a href=\"https://github.com/nonozone/MailCli/tree/main/docs/en/examples/README.md\">examples index</a>",
+				"<a href=\"https://github.com/Quentin-BRG/MailSplice/tree/main/docs/agent-contract.md\">agent contract</a>",
 			},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command(mailcliBin, tc.args...)
+			cmd := exec.Command(mailspliceBin, tc.args...)
 			output, err := cmd.CombinedOutput()
 			if err != nil {
-				t.Fatalf("mailcli command failed: %v\n%s", err, string(output))
+				t.Fatalf("mailsplice command failed: %v\n%s", err, string(output))
 			}
 
 			text := string(output)
@@ -577,12 +579,12 @@ func TestOutboundPatternArtifactsCompile(t *testing.T) {
 
 func TestRefreshLocalThreadDemoCommand(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	outputDir := filepath.Join(t.TempDir(), "local-thread-demo")
 	indexPath := filepath.Join(t.TempDir(), "index.json")
 
 	cmd := goRunExample(t, repoRoot, "refresh_local_thread_demo",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--config", filepath.Join(repoRoot, "examples/config/fixtures-dir.yaml"),
 		"--account", "fixtures",
 		"--index", indexPath,
@@ -621,7 +623,7 @@ func TestRefreshLocalThreadDemoCommand(t *testing.T) {
 	if reportSync["indexed_count"] != float64(expectedFixtures) {
 		t.Fatalf("expected generated agent report sync stats to match fixture corpus count, got %#v", reportSync["indexed_count"])
 	}
-	if reportSync["index_path"] != "/tmp/mailcli-fixtures-index.json" {
+	if reportSync["index_path"] != "/tmp/mailsplice-fixtures-index.json" {
 		t.Fatalf("expected generated agent report sync path to be normalized, got %#v", reportSync["index_path"])
 	}
 
@@ -630,7 +632,7 @@ func TestRefreshLocalThreadDemoCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	replyMime := string(replyMimeBytes)
-	if !strings.Contains(replyMime, "Message-ID: <generated@mailcli.local>") {
+	if !strings.Contains(replyMime, "Message-ID: <generated@mailsplice.local>") {
 		t.Fatalf("expected generated reply mime to normalize message id, got %s", replyMime)
 	}
 	if strings.Contains(replyMime, "\r\n") {
@@ -645,7 +647,7 @@ func TestRefreshLocalThreadDemoCommand(t *testing.T) {
 		t.Fatalf("expected generated thread artifact to normalize indexed_at, got %s", string(threadBytes))
 	}
 	source := mustMap(t, report["source"])
-	if source["index"] != "/tmp/mailcli-fixtures-index.json" {
+	if source["index"] != "/tmp/mailsplice-fixtures-index.json" {
 		t.Fatalf("expected generated agent report source index to be normalized, got %#v", source["index"])
 	}
 	if source["config"] != "examples/config/fixtures-dir.yaml" {
@@ -655,10 +657,10 @@ func TestRefreshLocalThreadDemoCommand(t *testing.T) {
 
 func TestRefreshLocalThreadDemoCommandCheckMode(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 
 	cmd := goRunExample(t, repoRoot, "refresh_local_thread_demo",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--config", filepath.Join(repoRoot, "examples/config/fixtures-dir.yaml"),
 		"--account", "fixtures",
 		"--index", filepath.Join(t.TempDir(), "index.json"),
@@ -677,7 +679,7 @@ func TestRefreshLocalThreadDemoCommandCheckMode(t *testing.T) {
 
 func TestRefreshLocalThreadDemoCommandUsesSelectedDirAccountForDefaultSyncLimit(t *testing.T) {
 	repoRoot := repoRoot(t)
-	mailcliBin := buildMailcliBinary(t, repoRoot)
+	mailspliceBin := buildMailSpliceBinary(t, repoRoot)
 	outputDir := filepath.Join(t.TempDir(), "local-thread-demo")
 	indexPath := filepath.Join(t.TempDir(), "index.json")
 
@@ -693,7 +695,7 @@ func TestRefreshLocalThreadDemoCommandUsesSelectedDirAccountForDefaultSyncLimit(
 	configPath := writeTempFile(t, "fixtures-multi.yaml", "current_account: other\naccounts:\n  - name: other\n    driver: dir\n    path: "+bogusRoot+"\n    mailbox: INBOX\n  - name: fixtures\n    driver: dir\n    path: "+filepath.Join(repoRoot, "testdata", "emails")+"\n    mailbox: INBOX\n")
 
 	cmd := goRunExample(t, repoRoot, "refresh_local_thread_demo",
-		"--mailcli-bin", mailcliBin,
+		"--mailsplice-bin", mailspliceBin,
 		"--config", configPath,
 		"--account", "fixtures",
 		"--index", indexPath,
@@ -832,7 +834,7 @@ func TestRepositoryProvidesGoOnlyLocalThreadDemoMaintenanceEntrypoints(t *testin
 	if !strings.Contains(makefile, "demo-local-thread-check:") {
 		t.Fatalf("expected Makefile to expose demo-local-thread-check target")
 	}
-	if !strings.Contains(makefile, "MAILCLI_BIN ?= /tmp/mailcli") {
+	if !strings.Contains(makefile, "MAILSPLICE_BIN ?= /tmp/mailsplice") {
 		t.Fatalf("expected Makefile to keep maintenance builds out of the repository root")
 	}
 	pythonToken := "py" + "thon"
@@ -882,15 +884,18 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-func buildMailcliBinary(t *testing.T, repoRoot string) string {
+func buildMailSpliceBinary(t *testing.T, repoRoot string) string {
 	t.Helper()
 
-	binPath := filepath.Join(t.TempDir(), "mailcli")
-	cmd := exec.Command("go", "build", "-o", binPath, "./cmd/mailcli")
+	binPath := filepath.Join(t.TempDir(), "mailsplice")
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
+	}
+	cmd := exec.Command("go", "build", "-o", binPath, "./cmd/mailsplice")
 	cmd.Dir = repoRoot
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("failed to build mailcli binary: %v\n%s", err, string(output))
+		t.Fatalf("failed to build mailsplice binary: %v\n%s", err, string(output))
 	}
 	return binPath
 }
@@ -982,6 +987,7 @@ func agentThreadTestIndex(t *testing.T) string {
 
 	path := filepath.Join(t.TempDir(), "index.db")
 	store := mailindex.NewFileStore(path)
+	t.Cleanup(func() { _ = store.Close() })
 	err := store.Upsert(mailindex.IndexedMessage{
 		Account:   "demo",
 		Mailbox:   "INBOX",

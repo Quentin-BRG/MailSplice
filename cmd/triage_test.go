@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestTriageMessageCommandJSONSnapshot(t *testing.T) {
@@ -106,6 +106,7 @@ func writeTriageThreadFixture(t *testing.T) string {
 	t.Helper()
 	indexPath := writeTempFile(t, "triage-index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	items := []mailindex.IndexedMessage{
 		{

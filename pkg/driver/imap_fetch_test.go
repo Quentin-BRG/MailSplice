@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver/drivertest"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/emersion/go-imap"
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/driver/drivertest"
-	"github.com/nonozone/MailCli/pkg/schema"
 )
 
 func TestResolveFetchTargetUID(t *testing.T) {

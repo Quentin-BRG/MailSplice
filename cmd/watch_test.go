@@ -10,15 +10,17 @@ import (
 	"testing"
 	"time"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newWatchTestStore(t *testing.T) *mailindex.Store {
 	t.Helper()
-	return mailindex.NewFileStore(filepath.Join(t.TempDir(), "watch.db"))
+	store := mailindex.NewFileStore(filepath.Join(t.TempDir(), "watch.db"))
+	t.Cleanup(func() { _ = store.Close() })
+	return store
 }
 
 // ─── pollableDriver ──────────────────────────────────────────────────────────
@@ -263,4 +265,3 @@ done:
 		t.Fatalf("expected new ID %q to be emitted, but it was not (received: %v)", newID, received)
 	}
 }
-

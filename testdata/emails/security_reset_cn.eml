@@ -4,9 +4,9 @@ Subject: 请立即更新你的账户密码
 Message-ID: <security-reset-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 12:40:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-reset"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-reset"
 
---mailcli-cn-reset
+--mailsplice-cn-reset
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -14,7 +14,7 @@ Content-Transfer-Encoding: quoted-printable
 =AE=89=E5=85=A8=EF=BC=8C=E8=AF=B7=E5=B0=BD=E5=BF=AB=E5=AE=8C=E6=88=90=E5=AF=
 =86=E7=A0=81=E6=9B=B4=E6=96=B0=E3=80=82
 
---mailcli-cn-reset
+--mailsplice-cn-reset
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -34,4 +34,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-reset--
+--mailsplice-cn-reset--

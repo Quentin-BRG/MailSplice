@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nonozone/MailCli/internal/config"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
 )
 
 func NewFromAccount(account config.AccountConfig) (Driver, error) {

@@ -8,10 +8,11 @@ import (
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 
-	"github.com/nonozone/MailCli/pkg/driver"
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/parser"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/parser"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 type syncResult struct {
@@ -65,17 +66,25 @@ func newSyncCmd() *cobra.Command {
 				queryMailbox = "INBOX"
 			}
 
-			items, err := drv.List(cmd.Context(), schema.SearchQuery{
+			mailQuery := schema.SearchQuery{
 				Mailbox: queryMailbox,
 				Limit:   limit,
 				Since:   since,
 				Before:  before,
-			})
+			}
+			request := policy.Request{Action: policy.ActionSync, Account: selectedAccount.Name, Payload: map[string]any{"query": mailQuery, "refresh": refresh, "index": indexPath}, Summary: "sync mailbox into local index"}
+			permit, err := authorize(cmd, request)
 			if err != nil {
+				return err
+			}
+			items, err := drv.List(cmd.Context(), mailQuery)
+			if err != nil {
+				recordPolicyResult(request, permit, err)
 				return err
 			}
 
 			store := mailindex.NewFileStore(indexPath)
+			defer store.Close()
 			listedCount := len(items)
 			fetchedCount := 0
 			indexedCount := 0
@@ -149,6 +158,9 @@ func newSyncCmd() *cobra.Command {
 					errorCount++
 					continue
 				}
+				msg.Account = selectedAccount.Name
+				msg.QualifiedID = schema.QualifyID(selectedAccount.Name, entry.id)
+				msg.Trust = schema.UntrustedEmail()
 				toIndex = append(toIndex, mailindex.IndexedMessage{
 					Account: selectedAccount.Name,
 					Mailbox: queryMailbox,
@@ -162,11 +174,12 @@ func newSyncCmd() *cobra.Command {
 
 			// Single transaction for the entire batch — much faster than per-message commits.
 			if err := store.BulkUpsert(toIndex); err != nil {
+				recordPolicyResult(request, permit, err)
 				return fmt.Errorf("bulk upsert: %w", err)
 			}
 			indexedCount = len(toIndex)
 
-			return writeSyncResult(cmd.OutOrStdout(), syncResult{
+			err = writeSyncResult(cmd.OutOrStdout(), syncResult{
 				Account:        selectedAccount.Name,
 				Mailbox:        queryMailbox,
 				ListedCount:    listedCount,
@@ -177,6 +190,8 @@ func newSyncCmd() *cobra.Command {
 				ErrorCount:     errorCount,
 				IndexPath:      store.Path(),
 			}, format)
+			recordPolicyResult(request, permit, err)
+			return err
 		},
 	}
 
@@ -211,6 +226,7 @@ func newSearchCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store := mailindex.NewFileStore(indexPath)
+			defer store.Close()
 			query := mailindex.SearchQuery{
 				Query:    args[0],
 				Account:  account,
@@ -220,20 +236,36 @@ func newSearchCmd() *cobra.Command {
 				Since:    since,
 				Before:   before,
 			}
+			request := policy.Request{Action: policy.ActionSearch, Account: account, Payload: query, Summary: "search local mail index"}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
 
 			if full {
 				items, err := store.SearchMessages(query)
 				if err != nil {
+					recordPolicyResult(request, permit, err)
 					return err
 				}
-				return writeFullSearchResults(cmd.OutOrStdout(), items, format)
+				markIndexedMessagesUntrusted(items)
+				err = writeFullSearchResults(cmd.OutOrStdout(), items, format)
+				recordPolicyResult(request, permit, err)
+				return err
 			}
 
 			results, err := store.Search(query)
 			if err != nil {
+				recordPolicyResult(request, permit, err)
 				return err
 			}
-			return writeSearchResults(cmd.OutOrStdout(), results, format)
+			for i := range results {
+				results[i].QualifiedID = schema.QualifyID(results[i].Account, results[i].ID)
+				results[i].Trust = schema.UntrustedEmail()
+			}
+			err = writeSearchResults(cmd.OutOrStdout(), results, format)
+			recordPolicyResult(request, permit, err)
+			return err
 		},
 	}
 
@@ -247,6 +279,16 @@ func newSearchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&before, "before", "", "only return messages before this RFC3339 timestamp")
 	cmd.Flags().StringVar(&format, "format", "json", "output format: json, table")
 	return cmd
+}
+
+func markIndexedMessagesUntrusted(items []mailindex.IndexedMessage) {
+	for i := range items {
+		items[i].QualifiedID = schema.QualifyID(items[i].Account, items[i].ID)
+		items[i].Trust = schema.UntrustedEmail()
+		items[i].Message.Account = items[i].Account
+		items[i].Message.QualifiedID = items[i].QualifiedID
+		items[i].Message.Trust = schema.UntrustedEmail()
+	}
 }
 
 func writeSyncResult(out io.Writer, result syncResult, format string) error {
@@ -282,10 +324,14 @@ func writeSearchResults(out io.Writer, results []mailindex.SearchResult, format 
 		table.SetHeader([]string{"Account", "Mailbox", "ID", "From", "Subject", "Date"})
 		rows := make([][]string, 0, len(results))
 		for _, item := range results {
+			id := item.QualifiedID
+			if id == "" {
+				id = item.ID
+			}
 			rows = append(rows, []string{
 				item.Account,
 				item.Mailbox,
-				item.ID,
+				id,
 				item.From,
 				item.Subject,
 				item.Date,

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/nonozone/MailCli/examples/internal/agent"
+	"github.com/Quentin-BRG/MailSplice/examples/internal/agent"
 )
 
 func main() {

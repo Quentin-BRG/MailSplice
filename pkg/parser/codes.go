@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 var (

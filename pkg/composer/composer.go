@@ -3,6 +3,7 @@ package composer
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"mime"
@@ -14,17 +15,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 var markdownLinkRe = regexp.MustCompile(`\[(.*?)\]\((https?://[^)\s]+)\)`)
 var markdownOrderedListRe = regexp.MustCompile(`^\d+\.\s+`)
 var markdownTableSeparatorRe = regexp.MustCompile(`^:?-{3,}:?$`)
+var headerNameRe = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
 // ComposeDraft renders a new message draft as a MIME byte slice and returns
 // the generated Message-ID alongside it.
 func ComposeDraft(draft schema.DraftMessage) (raw []byte, messageID string, err error) {
-	messageID = fmt.Sprintf("<%d@mailcli.local>", time.Now().UnixNano())
+	if err := validateOutboundHeaders(draft.Subject, draft.From, draft.To, draft.Cc, draft.Bcc, "", nil, draft.Headers); err != nil {
+		return nil, "", err
+	}
+	messageID = fmt.Sprintf("<%d@mailsplice.local>", time.Now().UnixNano())
 	headers := map[string]string{
 		"Message-ID":   messageID,
 		"Date":         time.Now().UTC().Format(time.RFC1123Z),
@@ -59,7 +64,10 @@ func ComposeDraft(draft schema.DraftMessage) (raw []byte, messageID string, err 
 // ComposeReply renders a reply draft as a MIME byte slice and returns the
 // generated Message-ID alongside it.
 func ComposeReply(draft schema.ReplyDraft) (raw []byte, messageID string, err error) {
-	messageID = fmt.Sprintf("<%d@mailcli.local>", time.Now().UnixNano())
+	if err := validateOutboundHeaders(draft.Subject, draft.From, draft.To, draft.Cc, draft.Bcc, draft.ReplyToMessageID, draft.References, draft.Headers); err != nil {
+		return nil, "", err
+	}
+	messageID = fmt.Sprintf("<%d@mailsplice.local>", time.Now().UnixNano())
 	headers := map[string]string{
 		"Message-ID":   messageID,
 		"Date":         time.Now().UTC().Format(time.RFC1123Z),
@@ -95,6 +103,50 @@ func ComposeReply(draft schema.ReplyDraft) (raw []byte, messageID string, err er
 	}
 	headers["Content-Type"] = contentType
 	return renderMessage(headers, body), messageID, nil
+}
+
+func validateOutboundHeaders(subject string, from *schema.Address, to, cc, bcc []schema.Address, replyTo string, references []string, headers map[string]string) error {
+	if containsHeaderBreak(subject) {
+		return fmt.Errorf("subject contains a forbidden line break")
+	}
+	addresses := append(append(append([]schema.Address{}, to...), cc...), bcc...)
+	if from != nil {
+		addresses = append(addresses, *from)
+	}
+	for _, address := range addresses {
+		if containsHeaderBreak(address.Name) || containsHeaderBreak(address.Address) {
+			return fmt.Errorf("email address contains a forbidden line break")
+		}
+	}
+	if containsHeaderBreak(replyTo) {
+		return fmt.Errorf("reply message id contains a forbidden line break")
+	}
+	for _, reference := range references {
+		if containsHeaderBreak(reference) {
+			return fmt.Errorf("message reference contains a forbidden line break")
+		}
+	}
+	blocked := map[string]bool{
+		"from": true, "to": true, "cc": true, "bcc": true, "subject": true,
+		"in-reply-to": true, "references": true, "mime-version": true, "content-type": true,
+	}
+	for name, value := range headers {
+		name = strings.TrimSpace(name)
+		if !headerNameRe.MatchString(name) {
+			return fmt.Errorf("invalid custom header name %q", name)
+		}
+		if blocked[strings.ToLower(name)] {
+			return fmt.Errorf("custom header %q cannot override a structured field", name)
+		}
+		if containsHeaderBreak(value) {
+			return fmt.Errorf("custom header %q contains a forbidden line break", name)
+		}
+	}
+	return nil
+}
+
+func containsHeaderBreak(value string) bool {
+	return strings.ContainsAny(value, "\r\n")
 }
 
 func renderMessage(headers map[string]string, body []byte) []byte {
@@ -279,6 +331,9 @@ func writeAttachmentPart(writer *multipart.Writer, attachment schema.Attachment)
 	}
 
 	contentType := strings.TrimSpace(attachment.ContentType)
+	if containsHeaderBreak(name) || containsHeaderBreak(contentType) {
+		return errors.New("attachment metadata contains a forbidden line break")
+	}
 	if contentType == "" {
 		contentType = mime.TypeByExtension(filepath.Ext(name))
 	}

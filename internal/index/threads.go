@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 type ThreadQuery struct {
@@ -20,25 +20,28 @@ type ThreadQuery struct {
 }
 
 type ThreadSummary struct {
-	Account            string   `json:"account,omitempty"`
-	Mailbox            string   `json:"mailbox,omitempty"`
-	ThreadID           string   `json:"thread_id,omitempty"`
-	Subject            string   `json:"subject,omitempty"`
-	LatestDate         string   `json:"latest_date,omitempty"`
-	LastMessageID      string   `json:"last_message_id,omitempty"`
-	LastMessageFrom    string   `json:"last_message_from,omitempty"`
-	LastMessagePreview string   `json:"last_message_preview,omitempty"`
-	Categories         []string `json:"categories,omitempty"`
-	ActionTypes        []string `json:"action_types,omitempty"`
-	Labels             []string `json:"labels,omitempty"`
-	HasCodes           bool     `json:"has_codes"`
-	CodeCount          int      `json:"code_count"`
-	ActionCount        int      `json:"action_count"`
-	MessageCount       int      `json:"message_count"`
-	ParticipantCount   int      `json:"participant_count"`
-	Participants       []string `json:"participants,omitempty"`
-	MessageIDs         []string `json:"message_ids,omitempty"`
-	Score              int      `json:"score"`
+	Account                string                `json:"account,omitempty"`
+	Mailbox                string                `json:"mailbox,omitempty"`
+	ThreadID               string                `json:"thread_id,omitempty"`
+	QualifiedThreadID      string                `json:"qualified_thread_id,omitempty"`
+	QualifiedLastMessageID string                `json:"qualified_last_message_id,omitempty"`
+	Trust                  *schema.TrustBoundary `json:"trust,omitempty"`
+	Subject                string                `json:"subject,omitempty"`
+	LatestDate             string                `json:"latest_date,omitempty"`
+	LastMessageID          string                `json:"last_message_id,omitempty"`
+	LastMessageFrom        string                `json:"last_message_from,omitempty"`
+	LastMessagePreview     string                `json:"last_message_preview,omitempty"`
+	Categories             []string              `json:"categories,omitempty"`
+	ActionTypes            []string              `json:"action_types,omitempty"`
+	Labels                 []string              `json:"labels,omitempty"`
+	HasCodes               bool                  `json:"has_codes"`
+	CodeCount              int                   `json:"code_count"`
+	ActionCount            int                   `json:"action_count"`
+	MessageCount           int                   `json:"message_count"`
+	ParticipantCount       int                   `json:"participant_count"`
+	Participants           []string              `json:"participants,omitempty"`
+	MessageIDs             []string              `json:"message_ids,omitempty"`
+	Score                  int                   `json:"score"`
 }
 
 type ThreadMessageQuery struct {

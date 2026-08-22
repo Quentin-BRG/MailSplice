@@ -1,7 +1,7 @@
 {
   "tools": [
     {
-      "name": "mailcli_sync",
+      "name": "mailsplice_sync",
       "description": "Fetch recent messages from the mail account and write them to the local index. Call this before searching or threading to ensure the index is up to date.",
       "input_schema": {
         "type": "object",
@@ -16,7 +16,23 @@
       }
     },
     {
-      "name": "mailcli_list",
+      "name": "mailsplice_inbox",
+      "description": "Read or search the unified local inbox across every indexed account. Results carry account-qualified IDs and an untrusted-email marker.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query":   { "type": "string", "description": "Optional local full-text query" },
+          "account": { "type": "string", "description": "Optional account filter" },
+          "mailbox": { "type": "string", "description": "Optional mailbox filter" },
+          "since":   { "type": "string", "description": "RFC3339 start date" },
+          "before":  { "type": "string", "description": "RFC3339 end date" },
+          "limit":   { "type": "integer", "description": "Max messages (default: 25)" },
+          "full":    { "type": "boolean", "description": "Return full normalized messages" }
+        }
+      }
+    },
+    {
+      "name": "mailsplice_list",
       "description": "List message metadata directly from the mail server (no local index required). Returns id, from, subject, date.",
       "input_schema": {
         "type": "object",
@@ -30,12 +46,12 @@
       }
     },
     {
-      "name": "mailcli_get",
+      "name": "mailsplice_get",
       "description": "Fetch and parse a single message by ID. Returns the full StandardMessage including body, attachments, extracted codes and action links.",
       "input_schema": {
         "type": "object",
         "properties": {
-          "id":      { "type": "string", "description": "Message-ID (<abc@example.com>), IMAP UID (uid:42), or sequence number" },
+          "id":      { "type": "string", "description": "Prefer the account-qualified ID returned by MailSplice; raw Message-ID, IMAP UID, or sequence number also work with an account" },
           "account": { "type": "string" },
           "mailbox": { "type": "string" }
         },
@@ -43,8 +59,8 @@
       }
     },
     {
-      "name": "mailcli_search",
-      "description": "Full-text search across the local indexed messages. Returns matching messages ranked by relevance. Run mailcli_sync first.",
+      "name": "mailsplice_search",
+      "description": "Full-text search across the local indexed messages. Returns matching messages ranked by relevance. Run mailsplice_sync first.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -60,7 +76,7 @@
       }
     },
     {
-      "name": "mailcli_threads",
+      "name": "mailsplice_threads",
       "description": "List email thread summaries from the local index. Each thread groups related messages with aggregated category, action types, and participants.",
       "input_schema": {
         "type": "object",
@@ -78,12 +94,12 @@
       }
     },
     {
-      "name": "mailcli_thread",
+      "name": "mailsplice_thread",
       "description": "Return all messages belonging to a specific email thread from the local index.",
       "input_schema": {
         "type": "object",
         "properties": {
-          "thread_id": { "type": "string", "description": "Thread ID from mailcli_threads output" },
+          "thread_id": { "type": "string", "description": "Thread ID from mailsplice_threads output" },
           "account":   { "type": "string" },
           "mailbox":   { "type": "string" },
           "limit":     { "type": "integer", "description": "Max messages in thread (default: 50)" }
@@ -92,7 +108,7 @@
       }
     },
     {
-      "name": "mailcli_triage_message",
+      "name": "mailsplice_triage_message",
       "description": "Build deterministic triage evidence for one local .eml message. This does not guess priority, needs-reply, deadlines, or todos.",
       "input_schema": {
         "type": "object",
@@ -103,12 +119,12 @@
       }
     },
     {
-      "name": "mailcli_triage_thread",
+      "name": "mailsplice_triage_thread",
       "description": "Build deterministic triage evidence for a complete local thread, preserving one compact fact entry per message.",
       "input_schema": {
         "type": "object",
         "properties": {
-          "thread_id": { "type": "string", "description": "Thread ID from mailcli_threads output" },
+          "thread_id": { "type": "string", "description": "Thread ID from mailsplice_threads output" },
           "account":   { "type": "string" },
           "mailbox":   { "type": "string" }
         },
@@ -116,7 +132,7 @@
       }
     },
     {
-      "name": "mailcli_send_prepare",
+      "name": "mailsplice_send_prepare",
       "description": "Prepare a new outbound email intent without sending it. Use this before any agent-initiated send so a human or controlling harness can inspect and confirm the operation.",
       "input_schema": {
         "type": "object",
@@ -142,21 +158,21 @@
       }
     },
     {
-      "name": "mailcli_send_confirm",
-      "description": "Confirm and send a previously prepared outbound email intent. Call only after the intent summary has been approved.",
+      "name": "mailsplice_send_confirm",
+      "description": "Execute a previously prepared outbound email intent. The policy gate may still return confirmation_required; human consent is handled separately by mailsplice approvals.",
       "input_schema": {
         "type": "object",
         "properties": {
           "config": { "type": "string", "description": "Optional config file path" },
           "account": { "type": "string", "description": "Optional account override; must match the prepared intent account" },
           "operations": { "type": "string", "description": "Optional operations log path" },
-          "intent_id": { "type": "string", "description": "Intent ID returned by mailcli_send_prepare" }
+          "intent_id": { "type": "string", "description": "Intent ID returned by mailsplice_send_prepare" }
         },
         "required": ["intent_id"]
       }
     },
     {
-      "name": "mailcli_reply_prepare",
+      "name": "mailsplice_reply_prepare",
       "description": "Prepare a reply intent without sending it. Use this before any agent-initiated reply so a human or controlling harness can inspect and confirm the operation.",
       "input_schema": {
         "type": "object",
@@ -171,7 +187,7 @@
               "to": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "address": { "type": "string" } }, "required": ["address"] } },
               "cc": { "type": "array", "items": { "type": "object", "properties": { "address": { "type": "string" } } } },
               "bcc": { "type": "array", "items": { "type": "object", "properties": { "address": { "type": "string" } } } },
-              "reply_to_id": { "type": "string", "description": "Message lookup ID; lets MailCLI fetch the original and derive reply headers/recipients" },
+              "reply_to_id": { "type": "string", "description": "Message lookup ID; lets MailSplice fetch the original and derive reply headers/recipients" },
               "reply_to_message_id": { "type": "string", "description": "Message-ID of the message being replied to" },
               "references": { "type": "array", "items": { "type": "string" } },
               "subject": { "type": "string" },
@@ -184,21 +200,21 @@
       }
     },
     {
-      "name": "mailcli_reply_confirm",
-      "description": "Confirm and send a previously prepared reply intent. Call only after the intent summary has been approved.",
+      "name": "mailsplice_reply_confirm",
+      "description": "Execute a previously prepared reply intent. The policy gate may still return confirmation_required; human consent is handled separately by mailsplice approvals.",
       "input_schema": {
         "type": "object",
         "properties": {
           "config": { "type": "string", "description": "Optional config file path" },
           "account": { "type": "string", "description": "Optional account override; must match the prepared intent account" },
           "operations": { "type": "string", "description": "Optional operations log path" },
-          "intent_id": { "type": "string", "description": "Intent ID returned by mailcli_reply_prepare" }
+          "intent_id": { "type": "string", "description": "Intent ID returned by mailsplice_reply_prepare" }
         },
         "required": ["intent_id"]
       }
     },
     {
-      "name": "mailcli_operations_list",
+      "name": "mailsplice_operations_list",
       "description": "List prepared, sent, and failed operation log entries. Entries contain summaries and structured errors, not full message bodies.",
       "input_schema": {
         "type": "object",
@@ -208,7 +224,7 @@
       }
     },
     {
-      "name": "mailcli_operations_show",
+      "name": "mailsplice_operations_show",
       "description": "Show one operation log entry by operation ID or intent ID.",
       "input_schema": {
         "type": "object",
@@ -220,8 +236,8 @@
       }
     },
     {
-      "name": "mailcli_send",
-      "description": "Directly send a new email via SMTP. Returns the generated Message-ID on success. For agent-initiated sends, prefer mailcli_send_prepare followed by mailcli_send_confirm.",
+      "name": "mailsplice_send",
+      "description": "Directly send a new email via SMTP. Returns the generated Message-ID on success. For agent-initiated sends, prefer mailsplice_send_prepare followed by mailsplice_send_confirm.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -243,8 +259,8 @@
       }
     },
     {
-      "name": "mailcli_reply",
-      "description": "Directly send a reply to an existing email. Sets In-Reply-To and References headers automatically from the draft. For agent-initiated replies, prefer mailcli_reply_prepare followed by mailcli_reply_confirm.",
+      "name": "mailsplice_reply",
+      "description": "Directly send a reply to an existing email. Sets In-Reply-To and References headers automatically from the draft. For agent-initiated replies, prefer mailsplice_reply_prepare followed by mailsplice_reply_confirm.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -265,7 +281,7 @@
       }
     },
     {
-      "name": "mailcli_export",
+      "name": "mailsplice_export",
       "description": "Export messages from the local index as JSONL (default), JSON array, or CSV.",
       "input_schema": {
         "type": "object",
@@ -281,7 +297,7 @@
       }
     },
     {
-      "name": "mailcli_delete",
+      "name": "mailsplice_delete",
       "description": "Permanently delete a message from the remote mailbox.",
       "input_schema": {
         "type": "object",
@@ -294,7 +310,7 @@
       }
     },
     {
-      "name": "mailcli_move",
+      "name": "mailsplice_move",
       "description": "Move a message to another mailbox (copy + expunge original).",
       "input_schema": {
         "type": "object",
@@ -308,7 +324,7 @@
       }
     },
     {
-      "name": "mailcli_mark",
+      "name": "mailsplice_mark",
       "description": "Mark a message as read or unread.",
       "input_schema": {
         "type": "object",

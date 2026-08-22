@@ -7,10 +7,11 @@ Describe the change in 2-5 sentences.
 - [ ] Scope is focused and intentional
 - [ ] Tests were added or updated where behavior changed
 - [ ] `go test ./...` passes locally
-- [ ] `go build ./cmd/mailcli` passes locally
+- [ ] `go build ./cmd/mailsplice` passes locally
 - [ ] Go examples and demo artifacts were updated when touched
 - [ ] User-facing docs were updated when contracts or workflows changed
-- [ ] English and Chinese docs were both updated when needed
+- [ ] Security/policy implications were reviewed for new mailbox actions
+- [ ] Runtime dependency notices were regenerated when dependencies changed
 
 ## Verification
 
@@ -25,5 +26,7 @@ State whether this changes:
 - `ReplyDraft`
 - `SendResult`
 - CLI output shape
+- policy actions or approval payloads
+- account-qualified identity or trust metadata
 
 If not, say `none`.

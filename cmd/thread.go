@@ -3,7 +3,9 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newThreadCmd() *cobra.Command {
@@ -20,17 +22,36 @@ func newThreadCmd() *cobra.Command {
 		Short: "Return full local messages for a selected thread",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			store := mailindex.NewFileStore(indexPath)
-			results, err := store.ThreadMessages(mailindex.ThreadMessageQuery{
-				ThreadID: args[0],
-				Account:  account,
-				Mailbox:  mailbox,
-				Limit:    limit,
-			})
+			threadID := args[0]
+			qualifiedAccount, rawID, qualified, err := schema.ParseQualifiedID(threadID)
 			if err != nil {
 				return err
 			}
-			return writeFullSearchResults(cmd.OutOrStdout(), results, format)
+			if qualified {
+				account, threadID = qualifiedAccount, rawID
+			}
+			store := mailindex.NewFileStore(indexPath)
+			defer store.Close()
+			query := mailindex.ThreadMessageQuery{
+				ThreadID: threadID,
+				Account:  account,
+				Mailbox:  mailbox,
+				Limit:    limit,
+			}
+			request := policy.Request{Action: policy.ActionThreads, Account: account, Payload: query, Summary: "read local mail thread"}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			results, err := store.ThreadMessages(query)
+			if err != nil {
+				recordPolicyResult(request, permit, err)
+				return err
+			}
+			markIndexedMessagesUntrusted(results)
+			err = writeFullSearchResults(cmd.OutOrStdout(), results, format)
+			recordPolicyResult(request, permit, err)
+			return err
 		},
 	}
 

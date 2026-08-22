@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 type dirDriver struct {

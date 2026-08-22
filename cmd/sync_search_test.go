@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestSyncAndSearchCommandsUseLocalIndex(t *testing.T) {
@@ -195,6 +195,7 @@ func TestSearchCommandSupportsFullResults(t *testing.T) {
 func TestSearchCommandFullResultsExposeThreadIDForStoredMessages(t *testing.T) {
 	indexPath := writeTempFile(t, "index.db", "")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{
@@ -220,10 +221,10 @@ func TestSearchCommandFullResultsExposeThreadIDForStoredMessages(t *testing.T) {
 			Message: schema.StandardMessage{
 				ID: "msg-reply",
 				Meta: schema.MessageMeta{
-					Subject:   "Re: Project update",
-					Date:      "2026-03-27T09:00:00Z",
-					MessageID: "<reply@example.com>",
-					InReplyTo: "<root@example.com>",
+					Subject:    "Re: Project update",
+					Date:       "2026-03-27T09:00:00Z",
+					MessageID:  "<reply@example.com>",
+					InReplyTo:  "<root@example.com>",
 					References: []string{"<root@example.com>"},
 				},
 				Content: schema.Content{Snippet: "Looks good", BodyMD: "Looks good"},
@@ -252,6 +253,7 @@ func TestSearchCommandFullResultsExposeThreadIDForStoredMessages(t *testing.T) {
 func TestSearchCommandSupportsAccountAndMailboxFilters(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	if err := store.Upsert(mailindex.IndexedMessage{
 		Account: "work",
@@ -331,6 +333,7 @@ func TestSearchCommandIncludesScoreInCompactResults(t *testing.T) {
 func TestSearchCommandSupportsThreadFilter(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{
@@ -417,6 +420,7 @@ func TestSearchCommandSupportsThreadFilter(t *testing.T) {
 func TestSearchCommandMatchesStructuredActionSignals(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	if err := store.Upsert(mailindex.IndexedMessage{
 		Account: "demo",

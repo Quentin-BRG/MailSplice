@@ -4,9 +4,9 @@ Subject: 检测到新的登录请求
 Message-ID: <security-verify-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 12:10:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-verify"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-verify"
 
---mailcli-cn-verify
+--mailsplice-cn-verify
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -17,7 +17,7 @@ Content-Transfer-Encoding: quoted-printable
 =BC=8C=E8=AF=B7=E9=80=9A=E8=BF=87=E4=B8=8B=E9=9D=A2=E9=93=BE=E6=8E=A5=E9=AA=
 =8C=E8=AF=81=E7=99=BB=E5=BD=95=E3=80=82
 
---mailcli-cn-verify
+--mailsplice-cn-verify
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -37,4 +37,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-verify--
+--mailsplice-cn-verify--

@@ -8,7 +8,9 @@ import (
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newThreadsCmd() *cobra.Command {
@@ -36,7 +38,8 @@ func newThreadsCmd() *cobra.Command {
 			}
 
 			store := mailindex.NewFileStore(indexPath)
-			results, err := store.Threads(mailindex.ThreadQuery{
+			defer store.Close()
+			threadQuery := mailindex.ThreadQuery{
 				Query:    query,
 				Account:  account,
 				Mailbox:  mailbox,
@@ -46,12 +49,25 @@ func newThreadsCmd() *cobra.Command {
 				Limit:    limit,
 				Since:    since,
 				Before:   before,
-			})
+			}
+			request := policy.Request{Action: policy.ActionThreads, Account: account, Payload: threadQuery, Summary: "list local mail threads"}
+			permit, err := authorize(cmd, request)
 			if err != nil {
 				return err
 			}
-
-			return writeThreadResults(cmd.OutOrStdout(), results, format)
+			results, err := store.Threads(threadQuery)
+			if err != nil {
+				recordPolicyResult(request, permit, err)
+				return err
+			}
+			for i := range results {
+				results[i].QualifiedThreadID = schema.QualifyID(results[i].Account, results[i].ThreadID)
+				results[i].QualifiedLastMessageID = schema.QualifyID(results[i].Account, results[i].LastMessageID)
+				results[i].Trust = schema.UntrustedEmail()
+			}
+			err = writeThreadResults(cmd.OutOrStdout(), results, format)
+			recordPolicyResult(request, permit, err)
+			return err
 		},
 	}
 

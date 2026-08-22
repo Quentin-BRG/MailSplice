@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestStandardMessageShape(t *testing.T) {
@@ -152,6 +152,15 @@ func assertFixtureMatchesGolden(t *testing.T, fixturePath, goldenPath string) {
 	got, err := Parse(raw)
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
+	}
+	if os.Getenv("MAILSPLICE_UPDATE_GOLDEN") == "1" {
+		updated, err := json.MarshalIndent(got, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(goldenPath, append(updated, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	want, err := os.ReadFile(goldenPath)

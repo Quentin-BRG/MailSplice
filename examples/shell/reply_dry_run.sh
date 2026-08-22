@@ -6,4 +6,4 @@ if [[ $# -ne 1 ]]; then
   exit 1
 fi
 
-mailcli reply --dry-run "$1"
+mailsplice reply --dry-run "$1"

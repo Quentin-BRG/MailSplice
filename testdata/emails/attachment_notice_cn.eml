@@ -4,9 +4,9 @@ Subject: 你的季度报告已准备好
 Message-ID: <attachment-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 13:20:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-attachment"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-attachment"
 
---mailcli-cn-attachment
+--mailsplice-cn-attachment
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -16,7 +16,7 @@ Content-Transfer-Encoding: quoted-printable
 =E8=AF=B7=E7=82=B9=E5=87=BB=E4=B8=8B=E6=96=B9=E9=93=BE=E6=8E=A5=E6=9F=A5=E7=
 =9C=8B=E6=88=96=E4=B8=8B=E8=BD=BD=E9=99=84=E4=BB=B6=E3=80=82
 
---mailcli-cn-attachment
+--mailsplice-cn-attachment
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -35,4 +35,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-attachment--
+--mailsplice-cn-attachment--

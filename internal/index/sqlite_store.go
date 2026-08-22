@@ -12,9 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Quentin-BRG/MailSplice/internal/paths"
 	_ "modernc.org/sqlite"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 //go:embed schema.sql
@@ -49,15 +50,25 @@ func NewFileStore(path string) *Store {
 
 // DefaultPath returns the platform default index path.
 func DefaultPath() string {
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return ".mailcli-index.db"
-	}
-	return filepath.Join(dir, "mailcli", "index.db")
+	return paths.IndexFile()
 }
 
 // Path returns the resolved database file path.
 func (s *Store) Path() string { return s.path }
+
+// Close releases the SQLite connection and its platform-specific file locks.
+// Callers should close a store when they finish using it, especially on Windows
+// where an open database cannot be removed or replaced.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return nil
+	}
+	err := s.db.Close()
+	s.db = nil
+	return err
+}
 
 // ── internal DB lifecycle ─────────────────────────────────────────────────────
 
@@ -267,7 +278,6 @@ func (s *Store) BulkUpsert(msgs []IndexedMessage) error {
 
 	return tx.Commit()
 }
-
 
 // ── Upsert ────────────────────────────────────────────────────────────────────
 
@@ -686,7 +696,7 @@ func ensureThreadID(item IndexedMessage) IndexedMessage {
 
 // WatchSeen returns all message IDs that have previously been marked as seen
 // for the given account+mailbox combination. Used to restore the deduplication
-// set when `mailcli watch` restarts.
+// set when `mailsplice watch` restarts.
 func (s *Store) WatchSeen(account, mailbox string) (map[string]bool, error) {
 	db, err := s.openDB()
 	if err != nil {

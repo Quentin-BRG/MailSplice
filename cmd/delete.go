@@ -5,8 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newDeleteCmd() *cobra.Command {
@@ -27,7 +28,7 @@ The message ID can be any format supported by the driver:
   - IMAP sequence num:  42`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			selectedAccount, err := resolveSelectedAccount(configPath, account, "")
+			selectedAccount, messageID, err := resolveMessageTarget(configPath, account, args[0])
 			if err != nil {
 				return err
 			}
@@ -47,14 +48,26 @@ The message ID can be any format supported by the driver:
 				return fmt.Errorf("driver %q does not support delete", selectedAccount.Driver)
 			}
 
-			if err := w.Delete(cmd.Context(), args[0]); err != nil {
+			request := policy.Request{
+				Action: policy.ActionDeletePermanent, Account: selectedAccount.Name,
+				Payload: map[string]string{"id": messageID, "mailbox": selectedAccount.Mailbox},
+				Summary: fmt.Sprintf("permanently delete %s from %s", messageID, selectedAccount.Mailbox),
+			}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = w.Delete(cmd.Context(), messageID)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return err
 			}
 
 			return writeJSON(cmd.OutOrStdout(), &schema.OperationResult{
-				OK:      true,
-				ID:      args[0],
-				Account: selectedAccount.Name,
+				OK:          true,
+				ID:          messageID,
+				QualifiedID: schema.QualifyID(selectedAccount.Name, messageID),
+				Account:     selectedAccount.Name,
 			})
 		},
 	}

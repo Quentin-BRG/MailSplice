@@ -1,107 +1,154 @@
-name: release
+name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build"
+        description: "Existing tag to build (dry run; no release is published)"
         required: true
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  validate:
+    name: Validate
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build ./cmd/mailsplice
 
+  build:
+    name: ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: validate
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - goos: darwin
-            goarch: amd64
-            package: tar.gz
-          - goos: darwin
-            goarch: arm64
-            package: tar.gz
-          - goos: linux
-            goarch: amd64
-            package: tar.gz
-          - goos: linux
-            goarch: arm64
-            package: tar.gz
-          - goos: windows
-            goarch: amd64
-            package: zip
-          - goos: windows
-            goarch: arm64
-            package: zip
-
+          - { goos: linux, goarch: amd64, extension: tar.gz }
+          - { goos: linux, goarch: arm64, extension: tar.gz }
+          - { goos: darwin, goarch: amd64, extension: tar.gz }
+          - { goos: darwin, goarch: arm64, extension: tar.gz }
+          - { goos: windows, goarch: amd64, extension: zip }
+          - { goos: windows, goarch: arm64, extension: zip }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.0
-
-      - name: Setup Go
-        uses: actions/setup-go@v6.5.0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-
+          cache: true
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
-          VERSION: ${{ inputs.tag || github.ref_name }}
+          VERSION: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          mkdir -p "dist/mailcli_${GOOS}_${GOARCH}"
-          output="dist/mailcli_${GOOS}_${GOARCH}/mailcli"
-          if [ "$GOOS" = "windows" ]; then
-            output="${output}.exe"
-          fi
-          go build -trimpath -ldflags="-s -w -X github.com/nonozone/MailCli/cmd.Version=${VERSION}" -o "$output" ./cmd/mailcli
-
+          set -euo pipefail
+          mkdir -p dist/package
+          output=dist/package/mailsplice
+          if [ "$GOOS" = windows ]; then output="$output.exe"; fi
+          go build -trimpath \
+            -ldflags="-s -w -X github.com/Quentin-BRG/MailSplice/cmd.Version=${VERSION}" \
+            -o "$output" ./cmd/mailsplice
+          cp LICENSE README.md UPSTREAM.md dist/package/
+          test ! -f NOTICE || cp NOTICE dist/package/
+          test ! -f THIRD_PARTY_NOTICES.md || cp THIRD_PARTY_NOTICES.md dist/package/
       - name: Package
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          EXTENSION: ${{ matrix.extension }}
         run: |
-          cd dist
-          name="mailcli_${{ matrix.goos }}_${{ matrix.goarch }}"
-          if [ "${{ matrix.package }}" = "zip" ]; then
-            (cd "$name" && zip -q "../${name}.zip" mailcli.exe)
+          set -euo pipefail
+          name="mailsplice_${GOOS}_${GOARCH}"
+          if [ "$EXTENSION" = zip ]; then
+            (cd dist/package && zip -q "../${name}.zip" *)
           else
-            tar -czf "${name}.tar.gz" -C "$name" mailcli
+            tar -czf "dist/${name}.tar.gz" -C dist/package .
           fi
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v4
         with:
-          name: mailcli_${{ matrix.goos }}_${{ matrix.goarch }}
-          path: dist/mailcli_${{ matrix.goos }}_${{ matrix.goarch }}.${{ matrix.package }}
+          name: mailsplice_${{ matrix.goos }}_${{ matrix.goarch }}
+          path: dist/mailsplice_${{ matrix.goos }}_${{ matrix.goarch }}.${{ matrix.extension }}
+          if-no-files-found: error
 
-  publish:
+  verify-linux:
+    name: Verify Linux package
     needs: build
     runs-on: ubuntu-latest
-
     steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@v4
         with:
-          path: dist
-          merge-multiple: true
+          name: mailsplice_linux_amd64
+      - run: |
+          mkdir package
+          tar -xzf mailsplice_linux_amd64.tar.gz -C package
+          package/mailsplice --version
+          package/mailsplice doctor --install --json | grep -q '"ready": true'
 
-      - name: Checksums
+  verify-windows:
+    name: Verify Windows package
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mailsplice_windows_amd64
+      - shell: pwsh
         run: |
-          cd dist
-          sha256sum mailcli_* > checksums.txt
+          Expand-Archive mailsplice_windows_amd64.zip package
+          package\mailsplice.exe --version
+          $report = package\mailsplice.exe doctor --install --json | ConvertFrom-Json
+          if (-not $report.ready) { throw "installation self-check failed" }
 
-      - name: Publish GitHub release
+  publish:
+    name: Publish release
+    needs: [build, verify-linux, verify-windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: staging
+      - name: Gather and checksum all promised assets
+        run: |
+          set -euo pipefail
+          mkdir dist
+          find staging -type f -exec mv {} dist/ \;
+          cd dist
+          for asset in \
+            mailsplice_linux_amd64.tar.gz mailsplice_linux_arm64.tar.gz \
+            mailsplice_darwin_amd64.tar.gz mailsplice_darwin_arm64.tar.gz \
+            mailsplice_windows_amd64.zip mailsplice_windows_arm64.zip; do
+            test -s "$asset" || { echo "::error::$asset is missing"; exit 1; }
+          done
+          sha256sum mailsplice_* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG_NAME" --generate-notes
-          fi
+          prerelease=""
+          case "${{ github.ref_name }}" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "${{ github.ref_name }}" \
+            --title "MailSplice ${{ github.ref_name }}" \
+            --generate-notes $prerelease dist/*

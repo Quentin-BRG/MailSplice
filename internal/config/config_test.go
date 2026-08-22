@@ -97,6 +97,21 @@ func TestLoadResolvesDirDriverPathRelativeToConfigFile(t *testing.T) {
 	}
 }
 
+func TestLoadRawPreservesDirDriverRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("current_account: fixtures\naccounts:\n  - name: fixtures\n    driver: dir\n    path: ./fixtures\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadRaw(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Accounts[0].Path; got != "./fixtures" {
+		t.Fatalf("LoadRaw rewrote source path to %q", got)
+	}
+}
+
 func TestResolveAccountUsesOverrideBeforeCurrent(t *testing.T) {
 	cfg := Config{
 		CurrentAccount: "default",
@@ -131,16 +146,16 @@ func TestResolveAccountFailsForMissingName(t *testing.T) {
 }
 
 func TestUnmarshalExpandsEnvironmentVariablesForSecretFields(t *testing.T) {
-	t.Setenv("MAILCLI_IMAP_PASSWORD", "imap-secret")
-	t.Setenv("MAILCLI_SMTP_PASSWORD", "smtp-secret")
+	t.Setenv("MAILSPLICE_IMAP_PASSWORD", "imap-secret")
+	t.Setenv("MAILSPLICE_SMTP_PASSWORD", "smtp-secret")
 
 	cfg, err := Unmarshal([]byte(`
 current_account: work
 accounts:
   - name: work
     driver: imap
-    password: ${MAILCLI_IMAP_PASSWORD}
-    smtp_password: ${MAILCLI_SMTP_PASSWORD}
+    password: ${MAILSPLICE_IMAP_PASSWORD}
+    smtp_password: ${MAILSPLICE_SMTP_PASSWORD}
 `))
 	if err != nil {
 		t.Fatalf("expected unmarshal to succeed: %v", err)
@@ -160,16 +175,16 @@ accounts:
 }
 
 func TestUnmarshalRawPreservesSecretEnvironmentReferences(t *testing.T) {
-	t.Setenv("MAILCLI_IMAP_PASSWORD", "imap-secret")
-	t.Setenv("MAILCLI_SMTP_PASSWORD", "smtp-secret")
+	t.Setenv("MAILSPLICE_IMAP_PASSWORD", "imap-secret")
+	t.Setenv("MAILSPLICE_SMTP_PASSWORD", "smtp-secret")
 
 	cfg, err := UnmarshalRaw([]byte(`
 current_account: work
 accounts:
   - name: work
     driver: imap
-    password: ${MAILCLI_IMAP_PASSWORD}
-    smtp_password: ${MAILCLI_SMTP_PASSWORD}
+    password: ${MAILSPLICE_IMAP_PASSWORD}
+    smtp_password: ${MAILSPLICE_SMTP_PASSWORD}
 `))
 	if err != nil {
 		t.Fatalf("expected raw unmarshal to succeed: %v", err)
@@ -180,28 +195,55 @@ accounts:
 		t.Fatalf("expected account to resolve: %v", err)
 	}
 
-	if account.Password != "${MAILCLI_IMAP_PASSWORD}" {
+	if account.Password != "${MAILSPLICE_IMAP_PASSWORD}" {
 		t.Fatalf("expected raw imap password reference, got %q", account.Password)
 	}
-	if account.SMTPPassword != "${MAILCLI_SMTP_PASSWORD}" {
+	if account.SMTPPassword != "${MAILSPLICE_SMTP_PASSWORD}" {
 		t.Fatalf("expected raw smtp password reference, got %q", account.SMTPPassword)
 	}
 }
 
 func TestUnmarshalDoesNotExpandEnvironmentVariablesForNonSecretFields(t *testing.T) {
-	t.Setenv("MAILCLI_ACCOUNT_NAME", "expanded-name")
+	t.Setenv("MAILSPLICE_ACCOUNT_NAME", "expanded-name")
 
 	cfg, err := Unmarshal([]byte(`
 current_account: work
 accounts:
-  - name: ${MAILCLI_ACCOUNT_NAME}
+  - name: ${MAILSPLICE_ACCOUNT_NAME}
     driver: imap
 `))
 	if err != nil {
 		t.Fatalf("expected unmarshal to succeed: %v", err)
 	}
 
-	if cfg.Accounts[0].Name != "${MAILCLI_ACCOUNT_NAME}" {
+	if cfg.Accounts[0].Name != "${MAILSPLICE_ACCOUNT_NAME}" {
 		t.Fatalf("expected non-secret fields to remain literal, got %q", cfg.Accounts[0].Name)
+	}
+}
+
+func TestLoadResolvesOnlyTheSelectedAccountSecrets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	data := []byte(`current_account: local
+accounts:
+  - name: local
+    driver: dir
+    path: ./mail
+  - name: unavailable
+    driver: imap
+    secret_ref: keyring:accounts/unavailable/imap-password
+`)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("loading config must not resolve every keyring entry: %v", err)
+	}
+	account, err := cfg.ResolveAccount("local")
+	if err != nil {
+		t.Fatalf("an unrelated unavailable secret must not block the selected account: %v", err)
+	}
+	if account.Name != "local" {
+		t.Fatalf("unexpected account: %+v", account)
 	}
 }

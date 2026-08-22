@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/driver/drivertest"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver/drivertest"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestNewFromAccountBuildsIMAPDriver(t *testing.T) {

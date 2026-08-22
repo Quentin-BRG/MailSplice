@@ -4,9 +4,9 @@ Subject: 你的四月账单已生成
 Message-ID: <invoice-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 11:30:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-invoice"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-invoice"
 
---mailcli-cn-invoice
+--mailsplice-cn-invoice
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -17,7 +17,7 @@ Content-Transfer-Encoding: quoted-printable
 =9C=8B=E5=8F=91=E7=A5=A8=E6=88=96=E6=94=AF=E4=BB=98=E8=B4=A6=E5=8D=95=E3=80=
 =82
 
---mailcli-cn-invoice
+--mailsplice-cn-invoice
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -36,4 +36,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-invoice--
+--mailsplice-cn-invoice--

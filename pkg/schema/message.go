@@ -2,6 +2,9 @@ package schema
 
 type StandardMessage struct {
 	ID           string              `json:"id" yaml:"id"`
+	Account      string              `json:"account,omitempty" yaml:"account,omitempty"`
+	QualifiedID  string              `json:"qualified_id,omitempty" yaml:"qualified_id,omitempty"`
+	Trust        *TrustBoundary      `json:"trust,omitempty" yaml:"trust,omitempty"`
 	Meta         MessageMeta         `json:"meta" yaml:"meta"`
 	Content      Content             `json:"content" yaml:"content"`
 	Actions      []Action            `json:"actions,omitempty" yaml:"actions,omitempty"`

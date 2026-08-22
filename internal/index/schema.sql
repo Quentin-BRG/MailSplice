@@ -1,4 +1,4 @@
--- MailCli local message index schema
+-- MailSplice local message index schema
 -- SQLite + FTS5, version 2
 
 PRAGMA journal_mode = WAL;
@@ -47,7 +47,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
 );
 
 -- ── watch_seen ───────────────────────────────────────────────────────────────
--- Tracks message IDs that have already been emitted by `mailcli watch`.
+-- Tracks message IDs that have already been emitted by `mailsplice watch`.
 -- Persists across process restarts so watch never re-emits old messages.
 
 CREATE TABLE IF NOT EXISTS watch_seen (

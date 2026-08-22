@@ -8,14 +8,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/internal/secrets"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newConfigCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
-		Short: "Manage mailcli configuration",
+		Short: "Manage mailsplice configuration",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
@@ -53,7 +54,7 @@ func newConfigInitCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Create a starter mailcli config file",
+		Short: "Create a starter mailsplice config file",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if configPath == "" {
 				configPath = config.DefaultPath()
@@ -128,13 +129,13 @@ func newConfigInitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&host, "host", "", "IMAP host")
 	cmd.Flags().IntVar(&port, "port", 993, "IMAP port")
 	cmd.Flags().StringVar(&username, "username", "", "IMAP username")
-	cmd.Flags().StringVar(&passwordEnv, "password-env", "", "environment variable name for the IMAP password")
+	cmd.Flags().StringVar(&passwordEnv, "password-env", "", "legacy environment variable for the IMAP password; keyring is the default")
 	cmd.Flags().BoolVar(&tlsEnabled, "tls", true, "enable TLS for IMAP")
 	cmd.Flags().StringVar(&mailbox, "mailbox", "INBOX", "default mailbox")
 	cmd.Flags().StringVar(&smtpHost, "smtp-host", "", "SMTP host")
 	cmd.Flags().IntVar(&smtpPort, "smtp-port", 465, "SMTP port")
 	cmd.Flags().StringVar(&smtpUsername, "smtp-username", "", "SMTP username; defaults to --username when omitted")
-	cmd.Flags().StringVar(&smtpPasswordEnv, "smtp-password-env", "", "environment variable name for the SMTP password")
+	cmd.Flags().StringVar(&smtpPasswordEnv, "smtp-password-env", "", "legacy environment variable for the SMTP password; keyring is the default")
 	cmd.Flags().BoolVar(&smtpTLSEnabled, "smtp-tls", true, "enable TLS for SMTP")
 	cmd.Flags().StringVar(&dirPath, "path", "", "local .eml directory for dir driver")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing config file")
@@ -179,16 +180,21 @@ func buildInitialAccountConfig(opts initialAccountOptions) (config.AccountConfig
 		if strings.TrimSpace(opts.username) == "" {
 			return config.AccountConfig{}, fmt.Errorf("--username is required for imap config")
 		}
-		if strings.TrimSpace(opts.passwordEnv) == "" {
-			return config.AccountConfig{}, fmt.Errorf("--password-env is required for imap config")
-		}
-		if !validEnvName(opts.passwordEnv) {
+		if strings.TrimSpace(opts.passwordEnv) != "" && !validEnvName(opts.passwordEnv) {
 			return config.AccountConfig{}, fmt.Errorf("--password-env must be a valid environment variable name")
 		}
 		account.Host = strings.TrimSpace(opts.host)
 		account.Port = opts.port
 		account.Username = strings.TrimSpace(opts.username)
-		account.Password = envReference(opts.passwordEnv)
+		if strings.TrimSpace(opts.passwordEnv) != "" {
+			account.Password = envReference(opts.passwordEnv)
+		} else {
+			ref, err := secrets.AccountRef(account.Name, "imap-password")
+			if err != nil {
+				return config.AccountConfig{}, err
+			}
+			account.SecretRef = ref
+		}
 		account.TLS = opts.tlsEnabled
 
 		if strings.TrimSpace(opts.smtpHost) != "" || opts.smtpPort != 465 || strings.TrimSpace(opts.smtpUsername) != "" || strings.TrimSpace(opts.smtpPasswordEnv) != "" {
@@ -198,10 +204,7 @@ func buildInitialAccountConfig(opts initialAccountOptions) (config.AccountConfig
 			if opts.smtpPort <= 0 {
 				return config.AccountConfig{}, fmt.Errorf("--smtp-port must be greater than 0")
 			}
-			if strings.TrimSpace(opts.smtpPasswordEnv) == "" {
-				return config.AccountConfig{}, fmt.Errorf("--smtp-password-env is required when SMTP options are provided")
-			}
-			if !validEnvName(opts.smtpPasswordEnv) {
+			if strings.TrimSpace(opts.smtpPasswordEnv) != "" && !validEnvName(opts.smtpPasswordEnv) {
 				return config.AccountConfig{}, fmt.Errorf("--smtp-password-env must be a valid environment variable name")
 			}
 			account.SMTPHost = strings.TrimSpace(opts.smtpHost)
@@ -210,7 +213,11 @@ func buildInitialAccountConfig(opts initialAccountOptions) (config.AccountConfig
 			if account.SMTPUsername == "" {
 				account.SMTPUsername = account.Username
 			}
-			account.SMTPPassword = envReference(opts.smtpPasswordEnv)
+			if strings.TrimSpace(opts.smtpPasswordEnv) != "" {
+				account.SMTPPassword = envReference(opts.smtpPasswordEnv)
+			} else {
+				account.SMTPSecretRef = account.SecretRef
+			}
 			account.SMTPTLS = opts.smtpTLSEnabled
 		}
 	case "dir":
@@ -272,7 +279,7 @@ func newConfigShowCmd() *cobra.Command {
 				configPath = config.DefaultPath()
 			}
 
-			cfg, err := loadConfigFunc(configPath)
+			cfg, err := config.LoadRaw(configPath)
 			if err != nil {
 				return fmt.Errorf("load config: %w", err)
 			}
@@ -407,10 +414,7 @@ func newConfigDoctorCmd() *cobra.Command {
 				return fmt.Errorf("load raw config: %w", err)
 			}
 
-			cfg, err := loadConfigFunc(configPath)
-			if err != nil {
-				return fmt.Errorf("load config: %w", err)
-			}
+			cfg := resolveConfigForDiagnostics(rawCfg)
 
 			result := diagnoseConfig(configPath, rawCfg, cfg)
 			return writeJSON(cmd.OutOrStdout(), &result)
@@ -503,15 +507,27 @@ func diagnoseAccount(rawAccount, resolvedAccount config.AccountConfig) schema.Ac
 		result.Checks = append(result.Checks, requireString(rawAccount.Host, "imap_host_missing", "IMAP host is required", "host"))
 		result.Checks = append(result.Checks, requirePort(rawAccount.Port, "imap_port_missing", "IMAP port must be greater than 0", "port"))
 		result.Checks = append(result.Checks, requireString(rawAccount.Username, "imap_username_missing", "IMAP username is required", "username"))
-		result.Checks = append(result.Checks, requireRequiredSecret(
-			rawAccount.Password,
-			resolvedAccount.Password,
-			"imap_password_missing",
-			"imap_password_env_unset",
-			"IMAP password or password env reference is required",
-			"IMAP password environment reference is not set",
-			"password",
-		))
+		if rawAccount.TLS || rawAccount.Port == 993 {
+			result.Checks = append(result.Checks, diagnostic("ok", "imap_tls_enabled", "IMAP authentication is protected by TLS", "tls"))
+		} else {
+			result.Checks = append(result.Checks, diagnostic("error", "imap_tls_required", "authenticated IMAP requires TLS or STARTTLS", "tls"))
+		}
+		if strings.EqualFold(rawAccount.AuthMethod, "oauth2") {
+			result.Checks = append(result.Checks, requireString(rawAccount.OAuthClientID, "oauth_client_id_missing", "OAuth client id is required", "oauth_client_id"))
+			result.Checks = append(result.Checks, requireRequiredSecret(rawAccount.OAuthRefreshTokenRef, resolvedAccount.OAuthRefreshToken, "oauth_refresh_token_missing", "oauth_refresh_token_unavailable", "OAuth refresh token keyring reference is required", "OAuth refresh token is unavailable in the system keyring", "oauth_refresh_token_ref"))
+			result.Checks = append(result.Checks, requireString(rawAccount.OAuthTokenURL, "oauth_token_url_missing", "OAuth token URL is required", "oauth_token_url"))
+			if strings.TrimSpace(rawAccount.OAuthTokenURL) != "" {
+				if err := requireHTTPS("OAuth token", rawAccount.OAuthTokenURL); err != nil {
+					result.Checks = append(result.Checks, diagnostic("error", "oauth_token_url_insecure", err.Error(), "oauth_token_url"))
+				}
+			}
+		} else {
+			result.Checks = append(result.Checks, requireRequiredSecret(
+				firstNonEmpty(rawAccount.SecretRef, rawAccount.Password), resolvedAccount.Password,
+				"imap_password_missing", "imap_password_env_unset",
+				"IMAP keyring or environment credential is required", "IMAP credential is unavailable", "secret_ref",
+			))
+		}
 		result.Checks = append(result.Checks, diagnoseSMTP(rawAccount, resolvedAccount)...)
 	case "dir":
 		result.Checks = append(result.Checks, requireString(rawAccount.Path, "dir_path_missing", "dir driver requires path", "path"))
@@ -526,7 +542,7 @@ func diagnoseAccount(rawAccount, resolvedAccount config.AccountConfig) schema.Ac
 }
 
 func diagnoseSMTP(rawAccount, resolvedAccount config.AccountConfig) []schema.ConfigDiagnostic {
-	if strings.TrimSpace(rawAccount.SMTPHost) == "" && rawAccount.SMTPPort == 0 && strings.TrimSpace(rawAccount.SMTPUsername) == "" && strings.TrimSpace(rawAccount.SMTPPassword) == "" {
+	if strings.TrimSpace(rawAccount.SMTPHost) == "" && rawAccount.SMTPPort == 0 && strings.TrimSpace(rawAccount.SMTPUsername) == "" && strings.TrimSpace(rawAccount.SMTPPassword) == "" && strings.TrimSpace(rawAccount.SMTPSecretRef) == "" {
 		return []schema.ConfigDiagnostic{diagnostic("warning", "smtp_not_configured", "SMTP is not configured; send and reply are disabled", "smtp_host")}
 	}
 
@@ -534,19 +550,25 @@ func diagnoseSMTP(rawAccount, resolvedAccount config.AccountConfig) []schema.Con
 		requireOptionalString(rawAccount.SMTPHost, "smtp_host_missing", "SMTP host is required for outbound mail", "smtp_host"),
 		requireOptionalPort(rawAccount.SMTPPort, "smtp_port_missing", "SMTP port must be greater than 0", "smtp_port"),
 	}
+	if rawAccount.SMTPPort == 0 {
+		// The missing-port diagnostic above already describes this partial setup.
+	} else if rawAccount.SMTPTLS || rawAccount.SMTPPort == 465 {
+		checks = append(checks, diagnostic("ok", "smtp_tls_enabled", "SMTP authentication is protected by TLS", "smtp_tls"))
+	} else {
+		checks = append(checks, diagnostic("error", "smtp_tls_required", "authenticated SMTP requires TLS or STARTTLS", "smtp_tls"))
+	}
 
 	if strings.TrimSpace(firstNonEmpty(rawAccount.SMTPUsername, rawAccount.Username)) == "" {
 		checks = append(checks, diagnostic("warning", "smtp_username_missing", "SMTP username is required or must inherit from username", "smtp_username"))
 	}
-	checks = append(checks, requireOptionalSecret(
-		firstNonEmpty(rawAccount.SMTPPassword, rawAccount.Password),
-		firstNonEmpty(resolvedAccount.SMTPPassword, resolvedAccount.Password),
-		"smtp_password_missing",
-		"smtp_password_env_unset",
-		"SMTP password or password env reference is required for outbound mail",
-		"SMTP password environment reference is not set",
-		"smtp_password",
-	))
+	if !strings.EqualFold(rawAccount.AuthMethod, "oauth2") {
+		checks = append(checks, requireOptionalSecret(
+			firstNonEmpty(rawAccount.SMTPSecretRef, rawAccount.SMTPPassword, rawAccount.SecretRef, rawAccount.Password),
+			firstNonEmpty(resolvedAccount.SMTPPassword, resolvedAccount.Password),
+			"smtp_password_missing", "smtp_password_env_unset",
+			"SMTP keyring or environment credential is required for outbound mail", "SMTP credential is unavailable", "smtp_secret_ref",
+		))
+	}
 	return checks
 }
 
@@ -568,6 +590,31 @@ func requireOptionalSecret(rawValue, resolvedValue, missingCode, envUnsetCode, m
 		return diagnostic("warning", envUnsetCode, envUnsetMessage, field)
 	}
 	return diagnostic("ok", strings.TrimSuffix(missingCode, "_missing")+"_present", field+" is configured", field)
+}
+
+func resolveConfigForDiagnostics(raw config.Config) config.Config {
+	resolved := raw
+	resolved.Accounts = append([]config.AccountConfig(nil), raw.Accounts...)
+	for i := range resolved.Accounts {
+		account := &resolved.Accounts[i]
+		if strings.TrimSpace(account.SecretRef) != "" {
+			account.Password, _ = secrets.Resolve(account.SecretRef)
+		} else {
+			account.Password, _ = secrets.Resolve(account.Password)
+		}
+		if strings.TrimSpace(account.SMTPSecretRef) != "" {
+			account.SMTPPassword, _ = secrets.Resolve(account.SMTPSecretRef)
+		} else {
+			account.SMTPPassword, _ = secrets.Resolve(account.SMTPPassword)
+		}
+		if strings.TrimSpace(account.OAuthClientSecretRef) != "" {
+			account.OAuthClientSecret, _ = secrets.Resolve(account.OAuthClientSecretRef)
+		}
+		if strings.TrimSpace(account.OAuthRefreshTokenRef) != "" {
+			account.OAuthRefreshToken, _ = secrets.Resolve(account.OAuthRefreshTokenRef)
+		}
+	}
+	return resolved
 }
 
 func requireOptionalString(value, code, message, field string) schema.ConfigDiagnostic {
@@ -686,7 +733,12 @@ func accountCapabilities(account config.AccountConfig) schema.AccountCapabilitie
 func inboundConfigured(account config.AccountConfig) bool {
 	switch strings.ToLower(strings.TrimSpace(account.Driver)) {
 	case "imap":
-		return strings.TrimSpace(account.Host) != "" && account.Port != 0 && strings.TrimSpace(account.Username) != "" && strings.TrimSpace(account.Password) != ""
+		credentials := strings.TrimSpace(account.Password) != ""
+		if strings.EqualFold(account.AuthMethod, "oauth2") {
+			credentials = strings.TrimSpace(account.OAuthClientID) != "" && strings.TrimSpace(account.OAuthRefreshToken) != "" && strings.TrimSpace(account.OAuthTokenURL) != ""
+		}
+		transportSecure := account.TLS || account.Port == 993
+		return strings.TrimSpace(account.Host) != "" && account.Port != 0 && strings.TrimSpace(account.Username) != "" && credentials && transportSecure
 	case "dir":
 		return strings.TrimSpace(account.Path) != ""
 	case "stub":
@@ -701,7 +753,12 @@ func outboundConfigured(account config.AccountConfig) bool {
 	case "imap":
 		username := firstNonEmpty(account.SMTPUsername, account.Username)
 		password := firstNonEmpty(account.SMTPPassword, account.Password)
-		return strings.TrimSpace(account.SMTPHost) != "" && account.SMTPPort != 0 && username != "" && password != ""
+		credentials := password != ""
+		if strings.EqualFold(account.AuthMethod, "oauth2") {
+			credentials = strings.TrimSpace(account.OAuthClientID) != "" && strings.TrimSpace(account.OAuthRefreshToken) != ""
+		}
+		transportSecure := account.SMTPTLS || account.SMTPPort == 465
+		return strings.TrimSpace(account.SMTPHost) != "" && account.SMTPPort != 0 && username != "" && credentials && transportSecure
 	case "stub":
 		return true
 	default:

@@ -4,9 +4,9 @@ Subject: 请确认你的订阅
 Message-ID: <confirm-subscription-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 10:30:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-confirm"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-confirm"
 
---mailcli-cn-confirm
+--mailsplice-cn-confirm
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -18,7 +18,7 @@ Content-Transfer-Encoding: quoted-printable
 
 https://example.cn/welcome?token=42
 
---mailcli-cn-confirm
+--mailsplice-cn-confirm
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -37,4 +37,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-confirm--
+--mailsplice-cn-confirm--

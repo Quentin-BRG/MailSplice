@@ -5,8 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newMarkCmd() *cobra.Command {
@@ -30,7 +31,7 @@ The message ID can be any format supported by the driver:
   - IMAP sequence num:  42`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			selectedAccount, err := resolveSelectedAccount(configPath, account, "")
+			selectedAccount, messageID, err := resolveMessageTarget(configPath, account, args[0])
 			if err != nil {
 				return err
 			}
@@ -50,7 +51,22 @@ The message ID can be any format supported by the driver:
 			}
 
 			read := !unread
-			if err := w.MarkRead(cmd.Context(), args[0], read); err != nil {
+			action := policy.ActionMarkRead
+			if !read {
+				action = policy.ActionMarkUnread
+			}
+			request := policy.Request{
+				Action: action, Account: selectedAccount.Name,
+				Payload: map[string]any{"id": messageID, "mailbox": selectedAccount.Mailbox, "read": read},
+				Summary: fmt.Sprintf("mark %s as %s", messageID, map[bool]string{true: "read", false: "unread"}[read]),
+			}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = w.MarkRead(cmd.Context(), messageID, read)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return err
 			}
 
@@ -60,10 +76,11 @@ The message ID can be any format supported by the driver:
 			}
 
 			return writeJSON(cmd.OutOrStdout(), &schema.OperationResult{
-				OK:      true,
-				ID:      args[0],
-				Account: selectedAccount.Name,
-				Extra:   map[string]string{"state": state},
+				OK:          true,
+				ID:          messageID,
+				QualifiedID: schema.QualifyID(selectedAccount.Name, messageID),
+				Account:     selectedAccount.Name,
+				Extra:       map[string]string{"state": state},
 			})
 		},
 	}

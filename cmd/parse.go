@@ -4,8 +4,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/Quentin-BRG/MailSplice/pkg/parser"
 	"github.com/spf13/cobra"
-	"github.com/nonozone/MailCli/pkg/parser"
 )
 
 func newParseCmd() *cobra.Command {

@@ -12,8 +12,11 @@ type SearchQuery struct {
 }
 
 type MessageMetaSummary struct {
-	ID      string `json:"id,omitempty" yaml:"id,omitempty"`
-	From    string `json:"from,omitempty" yaml:"from,omitempty"`
-	Subject string `json:"subject,omitempty" yaml:"subject,omitempty"`
-	Date    string `json:"date,omitempty" yaml:"date,omitempty"`
+	ID          string         `json:"id,omitempty" yaml:"id,omitempty"`
+	Account     string         `json:"account,omitempty" yaml:"account,omitempty"`
+	QualifiedID string         `json:"qualified_id,omitempty" yaml:"qualified_id,omitempty"`
+	Trust       *TrustBoundary `json:"trust,omitempty" yaml:"trust,omitempty"`
+	From        string         `json:"from,omitempty" yaml:"from,omitempty"`
+	Subject     string         `json:"subject,omitempty" yaml:"subject,omitempty"`
+	Date        string         `json:"date,omitempty" yaml:"date,omitempty"`
 }

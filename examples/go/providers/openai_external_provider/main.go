@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nonozone/MailCli/examples/internal/agent"
+	"github.com/Quentin-BRG/MailSplice/examples/internal/agent"
 )
 
-const systemPrompt = `You are an email analysis provider for MailCLI.
+const systemPrompt = `You are an email analysis provider for MailSplice.
 
 Return JSON that matches the required schema.
 Choose exactly one decision from:
@@ -113,7 +113,7 @@ func callResponsesAPI(apiKey string, payload any) (map[string]any, error) {
 		"text": map[string]any{
 			"format": map[string]any{
 				"type":   "json_schema",
-				"name":   "mailcli_agent_decision",
+				"name":   "mailsplice_agent_decision",
 				"schema": outputSchema,
 				"strict": true,
 			},

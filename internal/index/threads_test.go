@@ -4,11 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestFileStoreThreadsGroupsRepliesIntoSingleThread(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	root := IndexedMessage{
 		Account: "demo",
@@ -146,6 +147,7 @@ func containsString(values []string, target string) bool {
 
 func TestFileStoreThreadsSupportsQueryFilteringAndRanking(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	items := []IndexedMessage{
 		{
@@ -207,6 +209,7 @@ func TestFileStoreThreadsSupportsQueryFilteringAndRanking(t *testing.T) {
 
 func TestFileStoreThreadsWithoutQueryPreferRecentActivityOverThreadSize(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []IndexedMessage{
 		{
@@ -284,6 +287,7 @@ func TestFileStoreThreadsWithoutQueryPreferRecentActivityOverThreadSize(t *testi
 
 func TestFileStoreThreadMessagesReturnsFullMessagesForThread(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []IndexedMessage{
 		{
@@ -364,6 +368,7 @@ func TestFileStoreThreadMessagesReturnsFullMessagesForThread(t *testing.T) {
 
 func TestFileStoreThreadsSupportsTriageFilters(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []IndexedMessage{
 		{

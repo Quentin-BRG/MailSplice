@@ -4,9 +4,9 @@ Subject: 每周简报：本周更新
 Message-ID: <unsubscribe-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 09:00:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-unsub"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-unsub"
 
---mailcli-cn-unsub
+--mailsplice-cn-unsub
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -19,7 +19,7 @@ Content-Transfer-Encoding: quoted-printable
 
 https://example.cn/preferences/email?user=42
 
---mailcli-cn-unsub
+--mailsplice-cn-unsub
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -38,4 +38,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-unsub--
+--mailsplice-cn-unsub--

@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestConfigInitWritesIMAPConfigWithEnvironmentSecretReferences(t *testing.T) {
@@ -26,11 +27,11 @@ func TestConfigInitWritesIMAPConfigWithEnvironmentSecretReferences(t *testing.T)
 		"--host", "imap.example.com",
 		"--port", "993",
 		"--username", "user@example.com",
-		"--password-env", "MAILCLI_IMAP_PASSWORD",
+		"--password-env", "MAILSPLICE_IMAP_PASSWORD",
 		"--smtp-host", "smtp.example.com",
 		"--smtp-port", "587",
 		"--smtp-username", "user@example.com",
-		"--smtp-password-env", "MAILCLI_SMTP_PASSWORD",
+		"--smtp-password-env", "MAILSPLICE_SMTP_PASSWORD",
 		"--mailbox", "INBOX",
 	})
 
@@ -48,8 +49,8 @@ func TestConfigInitWritesIMAPConfigWithEnvironmentSecretReferences(t *testing.T)
 		"name: work",
 		"driver: imap",
 		"host: imap.example.com",
-		"password: ${MAILCLI_IMAP_PASSWORD}",
-		"smtp_password: ${MAILCLI_SMTP_PASSWORD}",
+		"password: ${MAILSPLICE_IMAP_PASSWORD}",
+		"smtp_password: ${MAILSPLICE_SMTP_PASSWORD}",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected config to contain %q, got:\n%s", want, text)
@@ -62,7 +63,7 @@ func TestConfigInitWritesIMAPConfigWithEnvironmentSecretReferences(t *testing.T)
 	if err != nil {
 		t.Fatalf("expected config file stat to succeed: %v", err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
+	if got := info.Mode().Perm(); runtime.GOOS != "windows" && got != 0o600 {
 		t.Fatalf("expected config file permissions 0600, got %o", got)
 	}
 
@@ -233,8 +234,8 @@ accounts:
 }
 
 func TestConfigDoctorReportsUnsetSecretEnvironmentReferences(t *testing.T) {
-	t.Setenv("MAILCLI_IMAP_PASSWORD", "")
-	t.Setenv("MAILCLI_SMTP_PASSWORD", "")
+	t.Setenv("MAILSPLICE_IMAP_PASSWORD", "")
+	t.Setenv("MAILSPLICE_SMTP_PASSWORD", "")
 	configPath := writeTempFile(t, "config.yaml", `
 current_account: work
 accounts:
@@ -243,10 +244,11 @@ accounts:
     host: imap.example.com
     port: 993
     username: user@example.com
-    password: ${MAILCLI_IMAP_PASSWORD}
+    password: ${MAILSPLICE_IMAP_PASSWORD}
     smtp_host: smtp.example.com
     smtp_port: 587
-    smtp_password: ${MAILCLI_SMTP_PASSWORD}
+    smtp_tls: true
+    smtp_password: ${MAILSPLICE_SMTP_PASSWORD}
 `)
 
 	cmd := NewRootCmd()
@@ -275,8 +277,8 @@ accounts:
 }
 
 func TestConfigDoctorReportsEnvironmentBackedIMAPConfigOKWithoutLeakingSecrets(t *testing.T) {
-	t.Setenv("MAILCLI_IMAP_PASSWORD", "imap-secret")
-	t.Setenv("MAILCLI_SMTP_PASSWORD", "smtp-secret")
+	t.Setenv("MAILSPLICE_IMAP_PASSWORD", "imap-secret")
+	t.Setenv("MAILSPLICE_SMTP_PASSWORD", "smtp-secret")
 	configPath := writeTempFile(t, "config.yaml", `
 current_account: work
 accounts:
@@ -285,10 +287,11 @@ accounts:
     host: imap.example.com
     port: 993
     username: user@example.com
-    password: ${MAILCLI_IMAP_PASSWORD}
+    password: ${MAILSPLICE_IMAP_PASSWORD}
     smtp_host: smtp.example.com
     smtp_port: 587
-    smtp_password: ${MAILCLI_SMTP_PASSWORD}
+    smtp_tls: true
+    smtp_password: ${MAILSPLICE_SMTP_PASSWORD}
 `)
 
 	cmd := NewRootCmd()
@@ -371,6 +374,7 @@ accounts:
     mailbox: INBOX
     smtp_host: smtp.example.com
     smtp_port: 587
+    smtp_tls: true
     smtp_username: user@example.com
     smtp_password: smtp-secret
 `)

@@ -6,4 +6,4 @@ if [[ $# -ne 1 ]]; then
   exit 1
 fi
 
-mailcli parse --format json "$1"
+mailsplice parse --format json "$1"

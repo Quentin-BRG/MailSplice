@@ -4,9 +4,9 @@ Subject: 本周更新摘要
 Message-ID: <view-online-abuse-cn-123@example.cn>
 Date: Sat, 28 Mar 2026 14:10:00 +0800
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary="mailcli-cn-viewonline"
+Content-Type: multipart/alternative; boundary="mailsplice-cn-viewonline"
 
---mailcli-cn-viewonline
+--mailsplice-cn-viewonline
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -14,7 +14,7 @@ Content-Transfer-Encoding: quoted-printable
 =B8=8D=E6=AD=A3=E5=B8=B8=EF=BC=8C=E8=AF=B7=E8=AE=BF=E9=97=AE=E7=BD=91=E9=A1=
 =B5=E7=89=88=E6=9C=AC=E3=80=82
 
---mailcli-cn-viewonline
+--mailsplice-cn-viewonline
 Content-Type: text/html; charset=UTF-8
 Content-Transfer-Encoding: quoted-printable
 
@@ -34,4 +34,4 @@ Content-Transfer-Encoding: quoted-printable
   </body>
 </html>
 
---mailcli-cn-viewonline--
+--mailsplice-cn-viewonline--

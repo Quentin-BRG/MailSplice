@@ -1,20 +1,20 @@
 .PHONY: build test demo-local-thread-refresh demo-local-thread-check
 
-MAILCLI_BIN ?= /tmp/mailcli
+MAILSPLICE_BIN ?= /tmp/mailsplice
 FIXTURES_CONFIG ?= examples/config/fixtures-dir.yaml
 FIXTURES_ACCOUNT ?= fixtures
-FIXTURES_INDEX ?= /tmp/mailcli-fixtures-index.json
+FIXTURES_INDEX ?= /tmp/mailsplice-fixtures-index.json
 LOCAL_THREAD_DEMO_DIR ?= examples/artifacts/local-thread-demo
 
 build:
-	go build -o $(MAILCLI_BIN) ./cmd/mailcli
+	go build -o $(MAILSPLICE_BIN) ./cmd/mailsplice
 
 test:
 	go test ./...
 
 demo-local-thread-refresh: build
 	go run ./examples/go/refresh_local_thread_demo \
-		--mailcli-bin $(MAILCLI_BIN) \
+		--mailsplice-bin $(MAILSPLICE_BIN) \
 		--config $(FIXTURES_CONFIG) \
 		--account $(FIXTURES_ACCOUNT) \
 		--index $(FIXTURES_INDEX) \
@@ -22,7 +22,7 @@ demo-local-thread-refresh: build
 
 demo-local-thread-check: build
 	go run ./examples/go/refresh_local_thread_demo \
-		--mailcli-bin $(MAILCLI_BIN) \
+		--mailsplice-bin $(MAILSPLICE_BIN) \
 		--config $(FIXTURES_CONFIG) \
 		--account $(FIXTURES_ACCOUNT) \
 		--index $(FIXTURES_INDEX) \

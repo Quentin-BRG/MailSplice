@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 var ErrNotImplemented = errors.New("parser not implemented")
@@ -45,6 +45,7 @@ func Parse(raw []byte) (*schema.StandardMessage, error) {
 
 	msg := &schema.StandardMessage{
 		ID:          firstNonEmpty(meta.MessageID, meta.InReplyTo),
+		Trust:       schema.UntrustedEmail(),
 		Meta:        meta,
 		Content:     content,
 		Actions:     extractActions(meta, htmlBody, extractReportAbuseTargets(env)...),

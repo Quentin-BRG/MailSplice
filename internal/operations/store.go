@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/paths"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 var ErrNotFound = errors.New("operation not found")
@@ -49,11 +50,7 @@ func NewStore(path string) *Store {
 }
 
 func DefaultPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ".mailcli-operations.jsonl"
-	}
-	return filepath.Join(home, ".local", "state", "mailcli", "operations.jsonl")
+	return paths.OperationsFile()
 }
 
 func (s *Store) Path() string {

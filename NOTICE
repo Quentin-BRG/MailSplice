@@ -1,0 +1,13 @@
+MailSplice
+
+This product is derived from MailCli, originally developed by nonozone and
+MailCli contributors at https://github.com/nonozone/MailCli.
+
+The upstream Git history is preserved in this repository. MailSplice contains
+substantial modifications, including its name and module path, system-keyring
+credential storage, OAuth support, central policy and approval gates, unified
+multi-account identities, terminal policy interfaces, and removal of the
+upstream MCP and local web surfaces.
+
+MailSplice and the upstream work are distributed under the Apache License,
+Version 2.0. See LICENSE, UPSTREAM.md, and THIRD_PARTY_NOTICES.md.

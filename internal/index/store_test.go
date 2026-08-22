@@ -5,11 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestFileStoreUpsertAndSearch(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	first := IndexedMessage{
 		Account: "demo",
@@ -91,6 +92,7 @@ func TestFileStoreJSONPathRemappedToDb(t *testing.T) {
 	dir := t.TempDir()
 	// Passing a .json path should be silently remapped to .db by NewFileStore.
 	store := NewFileStore(filepath.Join(dir, "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 	if store.Path() != filepath.Join(dir, "index.db") {
 		t.Fatalf("expected .json path to be remapped to .db, got %q", store.Path())
 	}
@@ -111,6 +113,7 @@ func TestFileStoreJSONPathRemappedToDb(t *testing.T) {
 
 func TestFileStoreHasUsesAccountAndID(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 	record := IndexedMessage{
 		Account: "demo",
 		ID:      "stub:invoice",
@@ -140,6 +143,7 @@ func TestFileStoreHasUsesAccountAndID(t *testing.T) {
 
 func TestFileStoreSearchSupportsAccountAndMailboxFilters(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, record := range []IndexedMessage{
 		{
@@ -193,6 +197,7 @@ func TestFileStoreSearchSupportsAccountAndMailboxFilters(t *testing.T) {
 
 func TestFileStoreSearchRanksMoreRelevantResultsFirst(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, record := range []IndexedMessage{
 		{
@@ -248,6 +253,7 @@ func TestFileStoreSearchRanksMoreRelevantResultsFirst(t *testing.T) {
 
 func TestFileStoreSearchPrefersMessageDateOverIndexedAtWhenScoresTie(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, record := range []IndexedMessage{
 		{
@@ -302,6 +308,7 @@ func TestFileStoreSearchPrefersMessageDateOverIndexedAtWhenScoresTie(t *testing.
 
 func TestFileStoreSearchSupportsThreadFilter(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, record := range []IndexedMessage{
 		{
@@ -387,6 +394,7 @@ func TestFileStoreSearchSupportsThreadFilter(t *testing.T) {
 
 func TestFileStoreSearchMatchesStructuredActionSignals(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	record := IndexedMessage{
 		Account: "demo",
@@ -425,6 +433,7 @@ func TestFileStoreSearchMatchesStructuredActionSignals(t *testing.T) {
 
 func TestFileStoreSearchMatchesStructuredCodeValues(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	record := IndexedMessage{
 		Account: "demo",
@@ -463,6 +472,7 @@ func TestFileStoreSearchMatchesStructuredCodeValues(t *testing.T) {
 
 func TestFileStoreSearchRanksStructuredSignalsAboveBodyOnlyMentions(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.json"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, record := range []IndexedMessage{
 		{
@@ -521,6 +531,7 @@ func TestFileStoreSearchRanksStructuredSignalsAboveBodyOnlyMentions(t *testing.T
 
 func TestBulkHasReturnsExistingIDs(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.db"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	// Insert two messages.
 	for _, id := range []string{"msg-a", "msg-b"} {
@@ -546,6 +557,7 @@ func TestBulkHasReturnsExistingIDs(t *testing.T) {
 
 func TestBulkUpsertWritesAllMessages(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "index.db"))
+	t.Cleanup(func() { _ = store.Close() })
 
 	batch := make([]IndexedMessage, 50)
 	for i := range batch {
@@ -576,6 +588,7 @@ func TestBulkUpsertWritesAllMessages(t *testing.T) {
 
 func BenchmarkUpsertSequential(b *testing.B) {
 	store := NewFileStore(filepath.Join(b.TempDir(), "index.db"))
+	b.Cleanup(func() { _ = store.Close() })
 	msgs := makeBenchMessages(b.N)
 	b.ResetTimer()
 	for i := range msgs {
@@ -587,6 +600,7 @@ func BenchmarkUpsertSequential(b *testing.B) {
 
 func BenchmarkBulkUpsert(b *testing.B) {
 	store := NewFileStore(filepath.Join(b.TempDir(), "index.db"))
+	b.Cleanup(func() { _ = store.Close() })
 	msgs := makeBenchMessages(b.N)
 	b.ResetTimer()
 	if err := store.BulkUpsert(msgs); err != nil {

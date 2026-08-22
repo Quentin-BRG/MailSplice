@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nonozone/MailCli/examples/internal/agent"
+	"github.com/Quentin-BRG/MailSplice/examples/internal/agent"
 )
 
 func main() {
@@ -17,7 +17,7 @@ func main() {
 }
 
 type options struct {
-	mailcliBin         string
+	mailspliceBin      string
 	config             string
 	account            string
 	mailbox            string
@@ -88,7 +88,7 @@ func run() error {
 	}
 
 	report := map[string]any{
-		"tool":             "mailcli-thread-agent-example",
+		"tool":             "mailsplice-thread-agent-example",
 		"source":           buildSource(opts),
 		"selection":        selection,
 		"thread_summaries": threadSummaries,
@@ -132,18 +132,18 @@ func parseArgs() (options, error) {
 	var opts options
 	flags := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
-	flags.StringVar(&opts.mailcliBin, "mailcli-bin", "mailcli", "path to the mailcli binary")
-	flags.StringVar(&opts.config, "config", "", "mailcli config path")
-	flags.StringVar(&opts.account, "account", "", "mailcli account override")
-	flags.StringVar(&opts.mailbox, "mailbox", "", "mailcli mailbox override")
+	flags.StringVar(&opts.mailspliceBin, "mailsplice-bin", "mailsplice", "path to the mailsplice binary")
+	flags.StringVar(&opts.config, "config", "", "mailsplice config path")
+	flags.StringVar(&opts.account, "account", "", "mailsplice account override")
+	flags.StringVar(&opts.mailbox, "mailbox", "", "mailsplice mailbox override")
 	flags.StringVar(&opts.index, "index", "", "local index path")
 	flags.StringVar(&opts.query, "query", "", "thread query used for selection")
 	flags.StringVar(&opts.threadID, "thread-id", "", "explicit thread id override")
 	flags.IntVar(&opts.syncLimit, "sync-limit", 10, "maximum messages to sync before thread selection")
 	flags.IntVar(&opts.threadLimit, "thread-limit", 10, "maximum thread summaries to load")
 	flags.IntVar(&opts.threadMessageLimit, "thread-message-limit", 50, "maximum local thread messages to load")
-	flags.BoolVar(&opts.skipSync, "skip-sync", false, "skip mailcli sync and use the existing local index")
-	flags.StringVar(&opts.replyText, "reply-text", "", "optional reply body text to compile with mailcli reply --dry-run")
+	flags.BoolVar(&opts.skipSync, "skip-sync", false, "skip mailsplice sync and use the existing local index")
+	flags.StringVar(&opts.replyText, "reply-text", "", "optional reply body text to compile with mailsplice reply --dry-run")
 	flags.StringVar(&opts.fromAddress, "from-address", "", "from address to use for reply dry-run")
 	flags.StringVar(&opts.fromName, "from-name", "", "optional from display name for reply dry-run")
 	flags.StringVar(&opts.agentProvider, "agent-provider", "builtin", "analysis provider: builtin or external")
@@ -183,7 +183,7 @@ func buildSource(opts options) map[string]any {
 
 func runSync(opts options) (any, error) {
 	command := []string{
-		opts.mailcliBin,
+		opts.mailspliceBin,
 		"sync",
 		"--format",
 		"json",
@@ -205,7 +205,7 @@ func runSync(opts options) (any, error) {
 
 func loadThreadSummaries(opts options) ([]map[string]any, error) {
 	command := []string{
-		opts.mailcliBin,
+		opts.mailspliceBin,
 		"threads",
 		"--format",
 		"json",
@@ -230,7 +230,7 @@ func loadThreadSummaries(opts options) ([]map[string]any, error) {
 	}
 	items, ok := value.([]any)
 	if !ok {
-		return nil, fmt.Errorf("mailcli threads must return a JSON array")
+		return nil, fmt.Errorf("mailsplice threads must return a JSON array")
 	}
 	return mapsFromSlice(items), nil
 }
@@ -262,7 +262,7 @@ func selectThread(threadSummaries []map[string]any, opts options) (map[string]an
 
 func loadThreadMessages(threadID string, opts options, limit int) ([]map[string]any, error) {
 	command := []string{
-		opts.mailcliBin,
+		opts.mailspliceBin,
 		"thread",
 		"--format",
 		"json",
@@ -286,7 +286,7 @@ func loadThreadMessages(threadID string, opts options, limit int) ([]map[string]
 	}
 	items, ok := value.([]any)
 	if !ok {
-		return nil, fmt.Errorf("mailcli thread must return a JSON array")
+		return nil, fmt.Errorf("mailsplice thread must return a JSON array")
 	}
 	return mapsFromSlice(items), nil
 }
@@ -422,7 +422,7 @@ func buildReplyDraft(selection, latestMessage map[string]any, opts options) (map
 }
 
 func compileReplyDryRun(draft map[string]any, opts options) (string, error) {
-	command := []string{opts.mailcliBin, "reply", "--dry-run"}
+	command := []string{opts.mailspliceBin, "reply", "--dry-run"}
 	if opts.config != "" {
 		command = append(command, "--config", opts.config)
 	}

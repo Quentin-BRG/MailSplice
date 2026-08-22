@@ -1,7 +1,7 @@
 From: support@nono.im
 To: Billing Team <billing@example.com>
 Subject: Re: Your April invoice is ready
-Message-ID: <generated@mailcli.local>
+Message-ID: <generated@mailsplice.local>
 In-Reply-To: <invoice-123@example.com>
 References: <invoice-123@example.com>
 Date: Fri, 27 Mar 2026 15:11:13 +0000

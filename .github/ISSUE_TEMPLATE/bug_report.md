@@ -15,6 +15,9 @@ Describe the bug clearly.
 - parser
 - driver
 - composer
+- policy / approvals
+- keyring / OAuth
+- local index
 - cmd
 - docs
 - examples
@@ -30,7 +33,7 @@ Describe the bug clearly.
 
 - OS:
 - Go version:
-- MailCLI version or commit:
+- MailSplice version or commit:
 
 ## Evidence
 

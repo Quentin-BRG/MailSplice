@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestComposeDraftIncludesCoreHeaders(t *testing.T) {
@@ -20,7 +20,7 @@ func TestComposeDraftIncludesCoreHeaders(t *testing.T) {
 			{Address: "user@example.com"},
 		},
 		Subject:  "Welcome",
-		BodyText: "Hello from MailCLI.",
+		BodyText: "Hello from MailSplice.",
 	})
 	if err != nil {
 		t.Fatalf("expected draft compose to succeed: %v", err)
@@ -34,7 +34,7 @@ func TestComposeDraftIncludesCoreHeaders(t *testing.T) {
 		"Message-ID:",
 		"Date:",
 		"Content-Type: text/plain; charset=UTF-8",
-		"Hello from MailCLI.",
+		"Hello from MailSplice.",
 	} {
 		if !strings.Contains(mime, token) {
 			t.Fatalf("expected MIME to contain %q", token)
@@ -81,8 +81,8 @@ func TestComposeDraftUsesMultipartAlternativeWhenMarkdownBodyIsPresent(t *testin
 			{Address: "user@example.com"},
 		},
 		Subject:  "Welcome",
-		BodyText: "Hello from MailCLI.",
-		BodyMD:   "## Hello from MailCLI",
+		BodyText: "Hello from MailSplice.",
+		BodyMD:   "## Hello from MailSplice",
 	})
 	if err != nil {
 		t.Fatalf("expected draft compose to succeed: %v", err)
@@ -93,8 +93,8 @@ func TestComposeDraftUsesMultipartAlternativeWhenMarkdownBodyIsPresent(t *testin
 		"Content-Type: multipart/alternative;",
 		"Content-Type: text/plain; charset=UTF-8",
 		"Content-Type: text/html; charset=UTF-8",
-		"Hello from MailCLI.",
-		"Hello from MailCLI",
+		"Hello from MailSplice.",
+		"Hello from MailSplice",
 	} {
 		if !strings.Contains(mime, token) {
 			t.Fatalf("expected multipart alternative MIME to contain %q", token)
@@ -141,6 +141,37 @@ func TestComposeReplyPackagesAttachments(t *testing.T) {
 		if !strings.Contains(mime, token) {
 			t.Fatalf("expected attachment MIME to contain %q", token)
 		}
+	}
+}
+
+func TestComposeRejectsHeaderInjection(t *testing.T) {
+	_, _, err := ComposeDraft(schema.DraftMessage{
+		From:    &schema.Address{Address: "sender@example.com"},
+		To:      []schema.Address{{Address: "user@example.com"}},
+		Subject: "safe\r\nBcc: attacker@example.com",
+	})
+	if err == nil {
+		t.Fatal("subject header injection must be rejected")
+	}
+	_, _, err = ComposeDraft(schema.DraftMessage{
+		From:    &schema.Address{Address: "sender@example.com"},
+		To:      []schema.Address{{Address: "user@example.com"}},
+		Headers: map[string]string{"X-Safe": "value\nBcc: attacker@example.com"},
+	})
+	if err == nil {
+		t.Fatal("custom header injection must be rejected")
+	}
+	path := filepath.Join(t.TempDir(), "safe.txt")
+	if err := os.WriteFile(path, []byte("safe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = ComposeDraft(schema.DraftMessage{
+		From:        &schema.Address{Address: "sender@example.com"},
+		To:          []schema.Address{{Address: "user@example.com"}},
+		Attachments: []schema.Attachment{{Path: path, Name: "safe.txt", ContentType: "text/plain\r\nX-Injected: true"}},
+	})
+	if err == nil {
+		t.Fatal("attachment header injection must be rejected")
 	}
 }
 
@@ -262,7 +293,7 @@ func TestComposeDraftRendersMarkdownTablesIntoHTML(t *testing.T) {
 			{Address: "user@example.com"},
 		},
 		Subject: "Summary",
-		BodyMD: "## Billing summary\n\n| Item | Status |\n| --- | --- |\n| Invoice #123 | Paid |\n| Plan | Pro |",
+		BodyMD:  "## Billing summary\n\n| Item | Status |\n| --- | --- |\n| Invoice #123 | Paid |\n| Plan | Pro |",
 	})
 	if err != nil {
 		t.Fatalf("expected draft compose to succeed: %v", err)

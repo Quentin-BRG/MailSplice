@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/nonozone/MailCli/examples/internal/agent"
+	"github.com/Quentin-BRG/MailSplice/examples/internal/agent"
 )
 
 func main() {
@@ -17,7 +17,7 @@ func main() {
 }
 
 type options struct {
-	mailcliBin      string
+	mailspliceBin   string
 	email           string
 	messageID       string
 	config          string
@@ -58,7 +58,7 @@ func run() error {
 	}
 
 	report := map[string]any{
-		"tool":     "mailcli-agent-example",
+		"tool":     "mailsplice-agent-example",
 		"source":   buildSource(opts),
 		"message":  message,
 		"analysis": analysis,
@@ -81,7 +81,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		mime, err := agent.RunCommand([]string{opts.mailcliBin, "reply", "--dry-run", "-"}, draftJSON)
+		mime, err := agent.RunCommand([]string{opts.mailspliceBin, "reply", "--dry-run", "-"}, draftJSON)
 		if err != nil {
 			return err
 		}
@@ -100,12 +100,12 @@ func parseArgs() (options, error) {
 	var opts options
 	flags := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
-	flags.StringVar(&opts.mailcliBin, "mailcli-bin", "mailcli", "path to the mailcli binary")
+	flags.StringVar(&opts.mailspliceBin, "mailsplice-bin", "mailsplice", "path to the mailsplice binary")
 	flags.StringVar(&opts.email, "email", "", "local .eml file to parse")
-	flags.StringVar(&opts.messageID, "message-id", "", "message id to fetch through mailcli get")
-	flags.StringVar(&opts.config, "config", "", "mailcli config path for inbox-backed commands")
-	flags.StringVar(&opts.account, "account", "", "mailcli account override")
-	flags.StringVar(&opts.replyText, "reply-text", "", "optional reply body text to compile with mailcli reply --dry-run")
+	flags.StringVar(&opts.messageID, "message-id", "", "message id to fetch through mailsplice get")
+	flags.StringVar(&opts.config, "config", "", "mailsplice config path for inbox-backed commands")
+	flags.StringVar(&opts.account, "account", "", "mailsplice account override")
+	flags.StringVar(&opts.replyText, "reply-text", "", "optional reply body text to compile with mailsplice reply --dry-run")
 	flags.StringVar(&opts.fromAddress, "from-address", "", "from address to use for reply dry-run")
 	flags.StringVar(&opts.fromName, "from-name", "", "optional from display name for reply dry-run")
 	flags.StringVar(&opts.agentProvider, "agent-provider", "builtin", "analysis provider: builtin or external")
@@ -145,9 +145,9 @@ func buildSource(opts options) map[string]any {
 func loadMessage(opts options) (map[string]any, error) {
 	var command []string
 	if opts.email != "" {
-		command = []string{opts.mailcliBin, "parse", "--format", "json", opts.email}
+		command = []string{opts.mailspliceBin, "parse", "--format", "json", opts.email}
 	} else {
-		command = []string{opts.mailcliBin, "get", "--format", "json"}
+		command = []string{opts.mailspliceBin, "get", "--format", "json"}
 		if opts.config != "" {
 			command = append(command, "--config", opts.config)
 		}

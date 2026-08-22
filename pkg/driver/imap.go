@@ -1,20 +1,25 @@
 package driver
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	netmail "net/mail"
 	"net/smtp"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/emersion/go-imap"
 	imapclient "github.com/emersion/go-imap/client"
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/emersion/go-sasl"
+	"golang.org/x/oauth2"
 )
 
 type imapDriver struct {
@@ -25,15 +30,19 @@ type imapDriver struct {
 	useTLS      bool
 	mailbox     string
 	smtp        smtpConfig
+	authMethod  string
+	accessToken func(context.Context) (string, error)
 	connectFunc func() (imapSession, error)
 }
 
 type smtpConfig struct {
-	host     string
-	port     int
-	username string
-	password string
-	useTLS   bool
+	host        string
+	port        int
+	username    string
+	password    string
+	useTLS      bool
+	authMethod  string
+	accessToken func(context.Context) (string, error)
 }
 
 // imapSession covers the full set of IMAP operations used by this driver.
@@ -63,10 +72,36 @@ type fetchTarget struct {
 }
 
 var smtpSendFunc = sendSMTP
+var smtpSendImplicitTLSFunc = sendSMTPTLS
+var smtpSendSTARTTLSFunc = sendSMTPSTARTTLS
+var smtpSendPlainFunc = smtp.SendMail
 
 func newIMAPDriver(account config.AccountConfig) (Driver, error) {
-	if stringsTrim(account.Host) == "" || account.Port == 0 || stringsTrim(account.Username) == "" || stringsTrim(account.Password) == "" {
-		return nil, fmt.Errorf("%w: imap account requires host, port, username, and password", ErrDriverConfigInvalid)
+	authMethod := strings.ToLower(strings.TrimSpace(account.AuthMethod))
+	if authMethod == "" || authMethod == "app_password" || authMethod == "password" || authMethod == "authorization_code" {
+		authMethod = "password"
+	}
+	if stringsTrim(account.Host) == "" || account.Port == 0 || stringsTrim(account.Username) == "" {
+		return nil, fmt.Errorf("%w: imap account requires host, port, and username", ErrDriverConfigInvalid)
+	}
+	imapTLS := account.TLS || account.Port == 993
+	smtpTLS := account.SMTPTLS || account.SMTPPort == 465
+	if !imapTLS {
+		return nil, fmt.Errorf("%w: authenticated IMAP requires TLS; enable tls to use STARTTLS on non-993 ports", ErrDriverConfigInvalid)
+	}
+	if stringsTrim(account.SMTPHost) != "" && !smtpTLS {
+		return nil, fmt.Errorf("%w: authenticated SMTP requires TLS; enable smtp_tls to use STARTTLS on non-465 ports", ErrDriverConfigInvalid)
+	}
+	if authMethod == "oauth2" {
+		if stringsTrim(account.OAuthClientID) == "" || stringsTrim(account.OAuthRefreshToken) == "" || stringsTrim(account.OAuthTokenURL) == "" {
+			return nil, fmt.Errorf("%w: oauth2 account requires client id, refresh token, and token URL", ErrDriverConfigInvalid)
+		}
+		tokenURL, err := url.Parse(account.OAuthTokenURL)
+		if err != nil || !strings.EqualFold(tokenURL.Scheme, "https") || strings.TrimSpace(tokenURL.Host) == "" {
+			return nil, fmt.Errorf("%w: oauth2 token URL must be an absolute HTTPS URL", ErrDriverConfigInvalid)
+		}
+	} else if stringsTrim(account.Password) == "" {
+		return nil, fmt.Errorf("%w: password account requires a keyring or environment credential", ErrDriverConfigInvalid)
 	}
 
 	mailbox := account.Mailbox
@@ -75,19 +110,25 @@ func newIMAPDriver(account config.AccountConfig) (Driver, error) {
 	}
 
 	driver := &imapDriver{
-		host:     account.Host,
-		port:     account.Port,
-		username: account.Username,
-		password: account.Password,
-		useTLS:   account.TLS || account.Port == 993,
-		mailbox:  mailbox,
+		host:       account.Host,
+		port:       account.Port,
+		username:   account.Username,
+		password:   account.Password,
+		useTLS:     imapTLS,
+		mailbox:    mailbox,
+		authMethod: authMethod,
 		smtp: smtpConfig{
-			host:     account.SMTPHost,
-			port:     account.SMTPPort,
-			username: firstNonEmptyTrim(account.SMTPUsername, account.Username),
-			password: firstNonEmptyTrim(account.SMTPPassword, account.Password),
-			useTLS:   account.SMTPTLS || account.SMTPPort == 465,
+			host:       account.SMTPHost,
+			port:       account.SMTPPort,
+			username:   firstNonEmptyTrim(account.SMTPUsername, account.Username),
+			password:   firstNonEmptyTrim(account.SMTPPassword, account.Password),
+			useTLS:     smtpTLS,
+			authMethod: authMethod,
 		},
+	}
+	if authMethod == "oauth2" {
+		driver.accessToken = oauthAccessToken(account)
+		driver.smtp.accessToken = driver.accessToken
 	}
 	driver.connectFunc = driver.connect
 	return driver, nil
@@ -280,7 +321,7 @@ func (d *imapDriver) fetchRawFromSession(ctx context.Context, client imapSession
 }
 
 func (d *imapDriver) SendRaw(ctx context.Context, raw []byte) error {
-	if stringsTrim(d.smtp.host) == "" || d.smtp.port == 0 || stringsTrim(d.smtp.username) == "" || stringsTrim(d.smtp.password) == "" {
+	if stringsTrim(d.smtp.host) == "" || d.smtp.port == 0 || stringsTrim(d.smtp.username) == "" || (d.smtp.authMethod != "oauth2" && stringsTrim(d.smtp.password) == "") || (d.smtp.authMethod == "oauth2" && d.smtp.accessToken == nil) {
 		return fmt.Errorf("%w: smtp settings not configured for account", ErrTransportNotConfigured)
 	}
 
@@ -289,7 +330,7 @@ func (d *imapDriver) SendRaw(ctx context.Context, raw []byte) error {
 		return err
 	}
 
-	return smtpSendFunc(d.smtp, from, recipients, raw)
+	return smtpSendFunc(d.smtp, from, recipients, stripBlindCopyHeaders(raw))
 }
 
 // ─── BulkFetcher interface ───────────────────────────────────────────────────
@@ -488,9 +529,25 @@ func (d *imapDriver) connect() (imapSession, error) {
 	)
 
 	if d.useTLS {
-		c, err = imapclient.DialTLS(addr, &tls.Config{
-			ServerName: d.host,
-		})
+		tlsConfig := &tls.Config{ServerName: d.host, MinVersion: tls.VersionTLS12}
+		if d.port == 993 {
+			c, err = imapclient.DialTLS(addr, tlsConfig)
+		} else {
+			c, err = imapclient.Dial(addr)
+			if err == nil {
+				var supported bool
+				supported, err = c.SupportStartTLS()
+				if err == nil && !supported {
+					err = errors.New("IMAP server does not advertise STARTTLS")
+				}
+				if err == nil {
+					err = c.StartTLS(tlsConfig)
+				}
+				if err != nil {
+					_ = c.Terminate()
+				}
+			}
+		}
 	} else {
 		c, err = imapclient.Dial(addr)
 	}
@@ -498,9 +555,20 @@ func (d *imapDriver) connect() (imapSession, error) {
 		return nil, err
 	}
 
-	if err := c.Login(d.username, d.password); err != nil {
+	var authErr error
+	if d.authMethod == "oauth2" {
+		token, err := d.accessToken(context.Background())
+		if err != nil {
+			_ = c.Logout()
+			return nil, fmt.Errorf("%w: refresh OAuth token: %v", ErrAuthFailed, err)
+		}
+		authErr = c.Authenticate(&xoauth2SASLClient{username: d.username, token: token})
+	} else {
+		authErr = c.Login(d.username, d.password)
+	}
+	if authErr != nil {
 		_ = c.Logout()
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrAuthFailed, authErr)
 	}
 
 	return c, nil
@@ -695,19 +763,137 @@ func extractEnvelope(raw []byte) (string, []string, error) {
 	return fromList[0].Address, recipients, nil
 }
 
-func sendSMTP(cfg smtpConfig, from string, to []string, raw []byte) error {
-	addr := fmt.Sprintf("%s:%d", cfg.host, cfg.port)
-	auth := smtp.PlainAuth("", cfg.username, cfg.password, cfg.host)
-
-	if cfg.useTLS {
-		return wrapAuthError(sendSMTPTLS(addr, cfg.host, auth, from, to, raw))
+// stripBlindCopyHeaders removes Bcc from the message delivered to recipients.
+// The SMTP envelope is extracted first, so blind-copy recipients still receive
+// the message without being disclosed to any other recipient.
+func stripBlindCopyHeaders(raw []byte) []byte {
+	headerEnd := bytes.Index(raw, []byte("\r\n\r\n"))
+	lineEnding := "\r\n"
+	separatorLength := 4
+	if headerEnd < 0 {
+		headerEnd = bytes.Index(raw, []byte("\n\n"))
+		lineEnding = "\n"
+		separatorLength = 2
+	}
+	if headerEnd < 0 {
+		return raw
 	}
 
-	return wrapAuthError(smtp.SendMail(addr, auth, from, to, raw))
+	header := string(raw[:headerEnd])
+	lines := strings.Split(header, lineEnding)
+	kept := make([]string, 0, len(lines))
+	skippingBcc := false
+	removed := false
+	for _, line := range lines {
+		continuation := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
+		if continuation {
+			if skippingBcc {
+				removed = true
+				continue
+			}
+			kept = append(kept, line)
+			continue
+		}
+
+		skippingBcc = false
+		name, _, found := strings.Cut(line, ":")
+		if found && strings.EqualFold(strings.TrimSpace(name), "bcc") {
+			skippingBcc = true
+			removed = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if !removed {
+		return raw
+	}
+
+	result := make([]byte, 0, len(raw))
+	result = append(result, []byte(strings.Join(kept, lineEnding))...)
+	result = append(result, raw[headerEnd:headerEnd+separatorLength]...)
+	result = append(result, raw[headerEnd+separatorLength:]...)
+	return result
+}
+
+func sendSMTP(cfg smtpConfig, from string, to []string, raw []byte) error {
+	addr := fmt.Sprintf("%s:%d", cfg.host, cfg.port)
+	var auth smtp.Auth
+	if cfg.authMethod == "oauth2" {
+		token, err := cfg.accessToken(context.Background())
+		if err != nil {
+			return fmt.Errorf("%w: refresh OAuth token: %v", ErrAuthFailed, err)
+		}
+		auth = &xoauth2SMTPAuth{username: cfg.username, token: token}
+	} else {
+		auth = smtp.PlainAuth("", cfg.username, cfg.password, cfg.host)
+	}
+
+	if cfg.useTLS && cfg.port == 465 {
+		return wrapAuthError(smtpSendImplicitTLSFunc(addr, cfg.host, auth, from, to, raw))
+	}
+	if cfg.useTLS {
+		return wrapAuthError(smtpSendSTARTTLSFunc(addr, cfg.host, auth, from, to, raw))
+	}
+
+	return wrapAuthError(smtpSendPlainFunc(addr, auth, from, to, raw))
+}
+
+func oauthAccessToken(account config.AccountConfig) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		cfg := oauth2.Config{
+			ClientID: account.OAuthClientID, ClientSecret: account.OAuthClientSecret,
+			Endpoint: oauth2.Endpoint{AuthURL: account.OAuthAuthURL, TokenURL: account.OAuthTokenURL},
+			Scopes:   append([]string(nil), account.OAuthScopes...),
+		}
+		token, err := cfg.TokenSource(ctx, &oauth2.Token{RefreshToken: account.OAuthRefreshToken}).Token()
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(token.AccessToken) == "" {
+			return "", errors.New("OAuth provider returned an empty access token")
+		}
+		return token.AccessToken, nil
+	}
+}
+
+type xoauth2SASLClient struct {
+	username string
+	token    string
+	started  bool
+}
+
+var _ sasl.Client = (*xoauth2SASLClient)(nil)
+
+func (c *xoauth2SASLClient) Start() (string, []byte, error) {
+	c.started = true
+	return "XOAUTH2", []byte("user=" + c.username + "\x01auth=Bearer " + c.token + "\x01\x01"), nil
+}
+
+func (c *xoauth2SASLClient) Next(_ []byte) ([]byte, error) {
+	if !c.started {
+		return nil, errors.New("XOAUTH2 exchange was not started")
+	}
+	return []byte{}, nil
+}
+
+type xoauth2SMTPAuth struct{ username, token string }
+
+func (a *xoauth2SMTPAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	if !server.TLS {
+		return "", nil, errors.New("refusing to send OAuth token over a non-TLS SMTP connection")
+	}
+	return "XOAUTH2", []byte("user=" + a.username + "\x01auth=Bearer " + a.token + "\x01\x01"), nil
+}
+
+func (a *xoauth2SMTPAuth) Next(_ []byte, more bool) ([]byte, error) {
+	if more {
+		return []byte{}, nil
+	}
+	return nil, nil
 }
 
 func sendSMTPTLS(addr, host string, auth smtp.Auth, from string, to []string, raw []byte) error {
-	conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: host})
+	conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return err
 	}
@@ -719,8 +905,30 @@ func sendSMTPTLS(addr, host string, auth smtp.Auth, from string, to []string, ra
 	}
 	defer client.Quit()
 
-	if err := client.Auth(auth); err != nil {
-		return wrapAuthError(err)
+	return sendSMTPMessage(client, auth, from, to, raw)
+}
+
+func sendSMTPSTARTTLS(addr, host string, auth smtp.Auth, from string, to []string, raw []byte) error {
+	client, err := smtp.Dial(addr)
+	if err != nil {
+		return err
+	}
+	defer client.Quit()
+
+	if ok, _ := client.Extension("STARTTLS"); !ok {
+		return errors.New("SMTP server does not advertise STARTTLS")
+	}
+	if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+		return err
+	}
+	return sendSMTPMessage(client, auth, from, to, raw)
+}
+
+func sendSMTPMessage(client *smtp.Client, auth smtp.Auth, from string, to []string, raw []byte) error {
+	if auth != nil {
+		if err := client.Auth(auth); err != nil {
+			return wrapAuthError(err)
+		}
 	}
 	if err := client.Mail(from); err != nil {
 		return wrapAuthError(err)

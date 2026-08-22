@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
 )
 
 func TestListCommandSupportsDirDriver(t *testing.T) {

@@ -6,7 +6,7 @@ package index
 import (
 	"strings"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 // ── Scoring helpers (used by threads.go) ─────────────────────────────────────
@@ -89,12 +89,14 @@ func codeSearchText(codes []schema.Code) string {
 
 // IndexedMessage is one entry in the local index.
 type IndexedMessage struct {
-	Account   string                 `json:"account"`
-	Mailbox   string                 `json:"mailbox,omitempty"`
-	ID        string                 `json:"id"`
-	IndexedAt string                 `json:"indexed_at,omitempty"`
-	ThreadID  string                 `json:"thread_id,omitempty"`
-	Message   schema.StandardMessage `json:"message"`
+	Account     string                 `json:"account"`
+	Mailbox     string                 `json:"mailbox,omitempty"`
+	ID          string                 `json:"id"`
+	QualifiedID string                 `json:"qualified_id,omitempty"`
+	Trust       *schema.TrustBoundary  `json:"trust,omitempty"`
+	IndexedAt   string                 `json:"indexed_at,omitempty"`
+	ThreadID    string                 `json:"thread_id,omitempty"`
+	Message     schema.StandardMessage `json:"message"`
 }
 
 // SearchQuery describes a filter + optional full-text search.
@@ -111,18 +113,20 @@ type SearchQuery struct {
 
 // SearchResult is the compact return type for Search().
 type SearchResult struct {
-	Account   string   `json:"account,omitempty"`
-	Mailbox   string   `json:"mailbox,omitempty"`
-	ID        string   `json:"id,omitempty"`
-	ThreadID  string   `json:"thread_id,omitempty"`
-	Subject   string   `json:"subject,omitempty"`
-	From      string   `json:"from,omitempty"`
-	Date      string   `json:"date,omitempty"`
-	Snippet   string   `json:"snippet,omitempty"`
-	Category  string   `json:"category,omitempty"`
-	Labels    []string `json:"labels,omitempty"`
-	Score     int      `json:"score"`
-	IndexedAt string   `json:"indexed_at,omitempty"`
+	Account     string                `json:"account,omitempty"`
+	Mailbox     string                `json:"mailbox,omitempty"`
+	ID          string                `json:"id,omitempty"`
+	QualifiedID string                `json:"qualified_id,omitempty"`
+	Trust       *schema.TrustBoundary `json:"trust,omitempty"`
+	ThreadID    string                `json:"thread_id,omitempty"`
+	Subject     string                `json:"subject,omitempty"`
+	From        string                `json:"from,omitempty"`
+	Date        string                `json:"date,omitempty"`
+	Snippet     string                `json:"snippet,omitempty"`
+	Category    string                `json:"category,omitempty"`
+	Labels      []string              `json:"labels,omitempty"`
+	Score       int                   `json:"score"`
+	IndexedAt   string                `json:"indexed_at,omitempty"`
 }
 
 // ── Shared helper functions ───────────────────────────────────────────────────

@@ -13,21 +13,24 @@ import (
 
 	"github.com/spf13/cobra"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/parser"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/parser"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 // watchOutputEvent is the JSONL event schema emitted to stdout.
 type watchOutputEvent struct {
-	Event   string                  `json:"event"`
-	Account string                  `json:"account,omitempty"`
-	Mailbox string                  `json:"mailbox,omitempty"`
-	ID      string                  `json:"id,omitempty"`
-	Message *schema.StandardMessage `json:"message,omitempty"`
-	Error   string                  `json:"error,omitempty"`
-	TS      string                  `json:"ts"`
+	Event       string                  `json:"event"`
+	Account     string                  `json:"account,omitempty"`
+	Mailbox     string                  `json:"mailbox,omitempty"`
+	ID          string                  `json:"id,omitempty"`
+	QualifiedID string                  `json:"qualified_id,omitempty"`
+	Trust       *schema.TrustBoundary   `json:"trust,omitempty"`
+	Message     *schema.StandardMessage `json:"message,omitempty"`
+	Error       string                  `json:"error,omitempty"`
+	TS          string                  `json:"ts"`
 }
 
 // watchMsg is an internal signal from a mailbox watcher goroutine.
@@ -66,7 +69,7 @@ IMAP accounts use IMAP IDLE (push) when available; all other drivers fall
 back to polling via --poll.
 
 Pipe the output to any AI agent or script:
-  mailcli watch --account work | go run ./examples/go/watch_reply_agent`,
+  mailsplice watch --account work | go run ./examples/go/watch_reply_agent`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Graceful shutdown on Ctrl+C / SIGTERM.
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -93,10 +96,17 @@ Pipe the output to any AI agent or script:
 			var store *mailindex.Store
 			if strings.TrimSpace(indexPath) != "" {
 				store = mailindex.NewFileStore(indexPath)
+				defer store.Close()
 			}
 			if autoSync && store == nil {
 				return fmt.Errorf("--auto-sync requires --index")
 			}
+			request := policy.Request{Action: policy.ActionWatch, Account: selectedAccount.Name, Payload: map[string]any{"mailboxes": mailboxes, "since": since, "auto_sync": autoSync, "index": indexPath}, Summary: "watch mailbox for new messages"}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			defer recordPolicyResult(request, permit, nil)
 
 			combined := make(chan watchMsg, 128)
 			var wg sync.WaitGroup
@@ -191,6 +201,9 @@ Pipe the output to any AI agent or script:
 						})
 						continue
 					}
+					parsed.Account = selectedAccount.Name
+					parsed.QualifiedID = schema.QualifyID(selectedAccount.Name, msg.id)
+					parsed.Trust = schema.UntrustedEmail()
 
 					if store != nil {
 						_ = store.Upsert(mailindex.IndexedMessage{
@@ -206,12 +219,14 @@ Pipe the output to any AI agent or script:
 					}
 
 					_ = enc.Encode(watchOutputEvent{
-						Event:   "new_message",
-						Account: selectedAccount.Name,
-						Mailbox: msg.mailbox,
-						ID:      msg.id,
-						Message: parsed,
-						TS:      ts,
+						Event:       "new_message",
+						Account:     selectedAccount.Name,
+						Mailbox:     msg.mailbox,
+						ID:          msg.id,
+						QualifiedID: schema.QualifyID(selectedAccount.Name, msg.id),
+						Trust:       schema.UntrustedEmail(),
+						Message:     parsed,
+						TS:          ts,
 					})
 				}
 			}

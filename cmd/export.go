@@ -10,7 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
 )
 
 func newExportCmd() *cobra.Command {
@@ -44,17 +45,26 @@ Filtering follows the same query/account/mailbox/since/before rules as 'search'.
 			}
 
 			store := mailindex.NewFileStore(indexPath)
-			results, err := store.SearchMessages(mailindex.SearchQuery{
+			defer store.Close()
+			exportQuery := mailindex.SearchQuery{
 				Query:   query,
 				Account: account,
 				Mailbox: mailbox,
 				Limit:   limit,
 				Since:   since,
 				Before:  before,
-			})
+			}
+			request := policy.Request{Action: policy.ActionExport, Account: account, Payload: map[string]any{"query": exportQuery, "format": format, "output": output}, Summary: "export local mail index"}
+			permit, err := authorize(cmd, request)
 			if err != nil {
 				return err
 			}
+			results, err := store.SearchMessages(exportQuery)
+			if err != nil {
+				recordPolicyResult(request, permit, err)
+				return err
+			}
+			markIndexedMessagesUntrusted(results)
 
 			// Select output writer.
 			var out io.Writer = cmd.OutOrStdout()
@@ -67,16 +77,19 @@ Filtering follows the same query/account/mailbox/since/before rules as 'search'.
 				out = f
 			}
 
+			var writeErr error
 			switch strings.ToLower(strings.TrimSpace(format)) {
 			case "", "jsonl":
-				return writeJSONL(out, results)
+				writeErr = writeJSONL(out, results)
 			case "json":
-				return writeJSON(out, results)
+				writeErr = writeJSON(out, results)
 			case "csv":
-				return writeCSV(out, results)
+				writeErr = writeCSV(out, results)
 			default:
 				return fmt.Errorf("unsupported format: %s (use jsonl, json, csv)", format)
 			}
+			recordPolicyResult(request, permit, writeErr)
+			return writeErr
 		},
 	}
 

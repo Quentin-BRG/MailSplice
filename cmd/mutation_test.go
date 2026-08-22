@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/internal/config"
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 // ─── stubWriterDriver ────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ func (w *stubWriterDriver) List(_ context.Context, _ schema.SearchQuery) ([]sche
 }
 
 func (w *stubWriterDriver) FetchRaw(_ context.Context, _ string) ([]byte, error) { return nil, nil }
-func (w *stubWriterDriver) SendRaw(_ context.Context, _ []byte) error             { return nil }
+func (w *stubWriterDriver) SendRaw(_ context.Context, _ []byte) error            { return nil }
 
 func (w *stubWriterDriver) Delete(_ context.Context, id string) error {
 	w.deletedIDs = append(w.deletedIDs, id)
@@ -187,6 +187,7 @@ func TestExportCommandJSONL(t *testing.T) {
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.json")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 	if err := store.Upsert(mailindex.IndexedMessage{
 		Account: "work",
 		Mailbox: "INBOX",
@@ -223,6 +224,7 @@ func TestExportCommandCSV(t *testing.T) {
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.json")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 	if err := store.Upsert(mailindex.IndexedMessage{
 		Account: "work",
 		Mailbox: "INBOX",
@@ -261,6 +263,7 @@ func TestExportCommandJSONArray(t *testing.T) {
 	dir := t.TempDir()
 	indexPath := filepath.Join(dir, "index.json")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 	if err := store.Upsert(mailindex.IndexedMessage{
 		Account: "work",
 		Mailbox: "INBOX",

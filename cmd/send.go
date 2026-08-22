@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nonozone/MailCli/internal/config"
-	opstore "github.com/nonozone/MailCli/internal/operations"
-	"github.com/nonozone/MailCli/pkg/composer"
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/parser"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	opstore "github.com/Quentin-BRG/MailSplice/internal/operations"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/parser"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/spf13/cobra"
 )
 
@@ -80,7 +80,7 @@ func newSendCmd() *cobra.Command {
 				}
 			}
 
-			mime, messageID, err := composer.ComposeDraft(draft)
+			mime, messageID, outboundPayload, err := composeDraftForPolicy("send", draft)
 			if err != nil {
 				if dryRun {
 					return err
@@ -89,19 +89,33 @@ func newSendCmd() *cobra.Command {
 			}
 
 			if dryRun {
-				_, err := cmd.OutOrStdout().Write(mime)
+				request := policy.Request{Action: policy.ActionDraft, Account: accountName, Payload: outboundPayload, Summary: "preview draft: " + strings.TrimSpace(draft.Subject)}
+				permit, err := authorize(cmd, request)
+				if err != nil {
+					return err
+				}
+				_, err = cmd.OutOrStdout().Write(mime)
+				recordPolicyResult(request, permit, err)
 				return err
 			}
 
-			if err := drv.SendRaw(cmd.Context(), mime); err != nil {
+			request := policy.Request{Action: policy.ActionSend, Account: accountName, Payload: outboundPayload, Summary: "send: " + strings.TrimSpace(draft.Subject)}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = drv.SendRaw(cmd.Context(), mime)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return writeSendFailure(cmd, providerName, accountName, err)
 			}
 
 			result := schema.SendResult{
-				OK:        true,
-				MessageID: messageID,
-				Provider:  providerName,
-				Account:   accountName,
+				OK:          true,
+				MessageID:   messageID,
+				QualifiedID: schema.QualifyID(accountName, messageID),
+				Provider:    providerName,
+				Account:     accountName,
 			}
 			return writeJSON(cmd.OutOrStdout(), &result)
 		},
@@ -146,7 +160,12 @@ func newSendPrepareCmd() *cobra.Command {
 				return err
 			}
 
-			_, messageID, err := composer.ComposeDraft(draft)
+			_, messageID, outboundPayload, err := composeDraftForPolicy("send", draft)
+			if err != nil {
+				return err
+			}
+			request := policy.Request{Action: policy.ActionDraft, Account: selectedAccount.Name, Payload: outboundPayload, Summary: "prepare send draft: " + strings.TrimSpace(draft.Subject)}
+			permit, err := authorize(cmd, request)
 			if err != nil {
 				return err
 			}
@@ -167,8 +186,10 @@ func newSendPrepareCmd() *cobra.Command {
 				Draft:     draft,
 			}
 			if err := store.SaveSendIntent(intent); err != nil {
+				recordPolicyResult(request, permit, err)
 				return err
 			}
+			recordPolicyResult(request, permit, nil)
 
 			return writeJSON(cmd.OutOrStdout(), schema.OperationIntentResult{
 				Status:         "prepared",
@@ -226,7 +247,7 @@ func newSendConfirmCmd() *cobra.Command {
 			if err := validateEnvelopeAddressing(intent.Draft.From, intent.Draft.To, intent.Draft.Cc, intent.Draft.Bcc); err != nil {
 				return recordAndWriteSendFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
-			mime, _, err := composer.ComposeDraft(intent.Draft)
+			mime, _, outboundPayload, err := composeDraftForPolicy("send", intent.Draft)
 			if err != nil {
 				return recordAndWriteSendFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
@@ -235,7 +256,14 @@ func newSendConfirmCmd() *cobra.Command {
 			if err != nil {
 				return recordAndWriteSendFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
-			if err := drv.SendRaw(cmd.Context(), mime); err != nil {
+			request := policy.Request{Action: policy.ActionSend, Account: selectedAccount.Name, Payload: outboundPayload, Summary: "send: " + strings.TrimSpace(intent.Summary.Subject)}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = drv.SendRaw(cmd.Context(), mime)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return recordAndWriteSendFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
 
@@ -257,6 +285,7 @@ func newSendConfirmCmd() *cobra.Command {
 			return writeJSON(cmd.OutOrStdout(), &schema.SendResult{
 				OK:          true,
 				MessageID:   intent.MessageID,
+				QualifiedID: schema.QualifyID(selectedAccount.Name, intent.MessageID),
 				Provider:    selectedAccount.Driver,
 				Account:     selectedAccount.Name,
 				IntentID:    intent.ID,
@@ -301,6 +330,12 @@ func newReplyCmd() *cobra.Command {
 				}
 				return writeSendFailure(cmd, providerName, accountName, err)
 			}
+			if err := normalizeReplyTarget(account, &draft); err != nil {
+				if dryRun {
+					return err
+				}
+				return writeSendFailure(cmd, providerName, accountName, err)
+			}
 			accountName = firstNonEmpty(accountName, draft.Account)
 
 			var (
@@ -335,7 +370,7 @@ func newReplyCmd() *cobra.Command {
 				}
 			}
 
-			mime, messageID, err := composer.ComposeReply(draft)
+			mime, messageID, outboundPayload, err := composeReplyForPolicy("reply", draft)
 			if err != nil {
 				if dryRun {
 					return err
@@ -344,19 +379,33 @@ func newReplyCmd() *cobra.Command {
 			}
 
 			if dryRun {
+				request := policy.Request{Action: policy.ActionDraft, Account: accountName, Payload: outboundPayload, Summary: "preview reply: " + strings.TrimSpace(draft.Subject)}
+				permit, err := authorize(cmd, request)
+				if err != nil {
+					return err
+				}
 				_, err = cmd.OutOrStdout().Write(mime)
+				recordPolicyResult(request, permit, err)
 				return err
 			}
 
-			if err := drv.SendRaw(cmd.Context(), mime); err != nil {
+			request := policy.Request{Action: policy.ActionReply, Account: accountName, Payload: outboundPayload, Summary: "reply: " + strings.TrimSpace(draft.Subject)}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = drv.SendRaw(cmd.Context(), mime)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return writeSendFailure(cmd, providerName, accountName, err)
 			}
 
 			result := schema.SendResult{
-				OK:        true,
-				MessageID: messageID,
-				Provider:  providerName,
-				Account:   accountName,
+				OK:          true,
+				MessageID:   messageID,
+				QualifiedID: schema.QualifyID(accountName, messageID),
+				Provider:    providerName,
+				Account:     accountName,
 			}
 			return writeJSON(cmd.OutOrStdout(), &result)
 		},
@@ -391,6 +440,9 @@ func newReplyPrepareCmd() *cobra.Command {
 			if err := json.Unmarshal(raw, &draft); err != nil {
 				return err
 			}
+			if err := normalizeReplyTarget(account, &draft); err != nil {
+				return err
+			}
 
 			selectedAccount, err := resolveSelectedAccount(configPath, account, draft.Account)
 			if err != nil {
@@ -411,7 +463,12 @@ func newReplyPrepareCmd() *cobra.Command {
 				return err
 			}
 
-			_, messageID, err := composer.ComposeReply(draft)
+			_, messageID, outboundPayload, err := composeReplyForPolicy("reply", draft)
+			if err != nil {
+				return err
+			}
+			request := policy.Request{Action: policy.ActionDraft, Account: selectedAccount.Name, Payload: outboundPayload, Summary: "prepare reply draft: " + strings.TrimSpace(draft.Subject)}
+			permit, err := authorize(cmd, request)
 			if err != nil {
 				return err
 			}
@@ -432,8 +489,10 @@ func newReplyPrepareCmd() *cobra.Command {
 				Draft:     draft,
 			}
 			if err := store.SaveReplyIntent(intent); err != nil {
+				recordPolicyResult(request, permit, err)
 				return err
 			}
+			recordPolicyResult(request, permit, nil)
 
 			return writeJSON(cmd.OutOrStdout(), schema.OperationIntentResult{
 				Status:         "prepared",
@@ -491,7 +550,7 @@ func newReplyConfirmCmd() *cobra.Command {
 			if err := validateEnvelopeAddressing(intent.Draft.From, intent.Draft.To, intent.Draft.Cc, intent.Draft.Bcc); err != nil {
 				return recordAndWriteReplyFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
-			mime, _, err := composer.ComposeReply(intent.Draft)
+			mime, _, outboundPayload, err := composeReplyForPolicy("reply", intent.Draft)
 			if err != nil {
 				return recordAndWriteReplyFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
@@ -500,7 +559,14 @@ func newReplyConfirmCmd() *cobra.Command {
 			if err != nil {
 				return recordAndWriteReplyFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
-			if err := drv.SendRaw(cmd.Context(), mime); err != nil {
+			request := policy.Request{Action: policy.ActionReply, Account: selectedAccount.Name, Payload: outboundPayload, Summary: "reply: " + strings.TrimSpace(intent.Summary.Subject)}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = drv.SendRaw(cmd.Context(), mime)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return recordAndWriteReplyFailure(cmd, store, intent, selectedAccount.Driver, selectedAccount.Name, err)
 			}
 
@@ -522,6 +588,7 @@ func newReplyConfirmCmd() *cobra.Command {
 			return writeJSON(cmd.OutOrStdout(), &schema.SendResult{
 				OK:          true,
 				MessageID:   intent.MessageID,
+				QualifiedID: schema.QualifyID(selectedAccount.Name, intent.MessageID),
 				Provider:    selectedAccount.Driver,
 				Account:     selectedAccount.Name,
 				IntentID:    intent.ID,
@@ -710,7 +777,7 @@ func buildReplyConfirmCommand(configPath, operationsPath, intentID string) strin
 }
 
 func buildOperationConfirmCommand(command, configPath, operationsPath, intentID string) string {
-	args := []string{"mailcli", command, "confirm"}
+	args := []string{"mailsplice", command, "confirm"}
 	if strings.TrimSpace(configPath) != "" {
 		args = append(args, "--config", configPath)
 	}

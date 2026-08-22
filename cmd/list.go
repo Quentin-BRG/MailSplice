@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/schema"
 )
 
 func newListCmd() *cobra.Command {
@@ -48,17 +49,30 @@ func newListCmd() *cobra.Command {
 				return err
 			}
 
-			items, err := drv.List(cmd.Context(), schema.SearchQuery{
+			query := schema.SearchQuery{
 				Mailbox: mailbox,
 				Limit:   limit,
 				Since:   since,
 				Before:  before,
-			})
+			}
+			request := policy.Request{Action: policy.ActionList, Account: selected.Name, Payload: query, Summary: "list mailbox messages"}
+			permit, err := authorize(cmd, request)
 			if err != nil {
 				return err
 			}
-
-			return writeMessageList(cmd.OutOrStdout(), items, format)
+			items, err := drv.List(cmd.Context(), query)
+			if err != nil {
+				recordPolicyResult(request, permit, err)
+				return err
+			}
+			for i := range items {
+				items[i].Account = selected.Name
+				items[i].QualifiedID = schema.QualifyID(selected.Name, items[i].ID)
+				items[i].Trust = schema.UntrustedEmail()
+			}
+			err = writeMessageList(cmd.OutOrStdout(), items, format)
+			recordPolicyResult(request, permit, err)
+			return err
 		},
 	}
 
@@ -83,7 +97,11 @@ func writeMessageList(out io.Writer, items []schema.MessageMetaSummary, format s
 		table.SetHeader([]string{"ID", "From", "Subject", "Date"})
 		rows := make([][]string, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, []string{item.ID, item.From, item.Subject, item.Date})
+			id := item.QualifiedID
+			if id == "" {
+				id = item.ID
+			}
+			rows = append(rows, []string{id, item.From, item.Subject, item.Date})
 		}
 		table.AppendBulk(rows)
 		table.Render()

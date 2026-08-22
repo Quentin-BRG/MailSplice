@@ -5,13 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/schema"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestThreadsCommandListsLocalThreadSummaries(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{
@@ -113,6 +114,7 @@ func TestThreadsCommandListsLocalThreadSummaries(t *testing.T) {
 func TestThreadsCommandSupportsAccountFilter(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{
@@ -167,6 +169,7 @@ func TestThreadsCommandSupportsAccountFilter(t *testing.T) {
 func TestThreadsCommandSupportsTriageFilters(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{

@@ -1,12 +1,12 @@
-From: MailCLI Bot <updates@mailcli.dev>
-To: MailCLI Contributors <team@example.com>
+From: MailSplice Bot <updates@mailsplice.dev>
+To: MailSplice Contributors <team@example.com>
 Subject: Weekly parser status
-Message-ID: <generated@mailcli.local>
+Message-ID: <generated@mailsplice.local>
 Date: Sat, 28 Mar 2026 01:15:35 +0000
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary=mailcli-example-boundary-release
+Content-Type: multipart/alternative; boundary=mailsplice-example-boundary-release
 
---mailcli-example-boundary-release
+--mailsplice-example-boundary-release
 Content-Transfer-Encoding: 8bit
 Content-Type: text/plain; charset=UTF-8
 
@@ -22,8 +22,8 @@ Parser fixtures / Stable
 Thread examples / Expanded
 Driver docs / Ready for review
 
-Examples index: https://github.com/nonozone/MailCli/tree/main/docs/en/examples/README.md
---mailcli-example-boundary-release
+Agent contract: https://github.com/Quentin-BRG/MailSplice/tree/main/docs/agent-contract.md
+--mailsplice-example-boundary-release
 Content-Transfer-Encoding: 8bit
 Content-Type: text/html; charset=UTF-8
 
@@ -56,5 +56,5 @@ Content-Type: text/html; charset=UTF-8
 </tr>
 </tbody>
 </table>
-<p>Read the <a href="https://github.com/nonozone/MailCli/tree/main/docs/en/examples/README.md">examples index</a> for runnable flows.</p>
---mailcli-example-boundary-release--
+<p>Read the <a href="https://github.com/Quentin-BRG/MailSplice/tree/main/docs/agent-contract.md">agent contract</a> for safe runnable flows.</p>
+--mailsplice-example-boundary-release--

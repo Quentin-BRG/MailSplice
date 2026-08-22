@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/internal/config"
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 type fakeSendDriver struct {
@@ -42,7 +42,7 @@ func TestSendCommandDryRunPrintsMIME(t *testing.T) {
   "from": {"name": "Nono", "address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -108,7 +108,7 @@ func TestSendCommandUsesConfiguredDriver(t *testing.T) {
   "from": {"address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -149,7 +149,7 @@ func TestSendPrepareWritesIntentWithoutSending(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 	operationsPath := filepath.Join(t.TempDir(), "operations.jsonl")
 
@@ -174,7 +174,7 @@ func TestSendPrepareWritesIntentWithoutSending(t *testing.T) {
 		t.Fatalf("expected intent id in prepare result: %#v", result)
 	}
 	confirmCommand, ok := result["confirm_command"].(string)
-	if !ok || !strings.Contains(confirmCommand, "--config "+configPath) {
+	if !ok || !strings.Contains(confirmCommand, "--config") || !strings.Contains(confirmCommand, configPath) {
 		t.Fatalf("expected confirm command to preserve config path, got %#v", result["confirm_command"])
 	}
 
@@ -185,7 +185,7 @@ func TestSendPrepareWritesIntentWithoutSending(t *testing.T) {
 	if !strings.Contains(string(rawLog), `"status":"prepared"`) {
 		t.Fatalf("expected prepared log entry, got %s", string(rawLog))
 	}
-	if strings.Contains(string(rawLog), "Hello from MailCLI.") {
+	if strings.Contains(string(rawLog), "Hello from MailSplice.") {
 		t.Fatalf("operation log must not store full draft body: %s", string(rawLog))
 	}
 }
@@ -222,7 +222,7 @@ func TestSendPrepareConfirmCommandQuotesPathsForCopyPaste(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 	operationsPath := filepath.Join(operationsDir, "operations.jsonl")
 
@@ -264,7 +264,7 @@ func TestSendConfirmSendsPreparedIntentAndLogsOperation(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 	operationsPath := filepath.Join(t.TempDir(), "operations.jsonl")
 
@@ -304,7 +304,7 @@ func TestSendConfirmSendsPreparedIntentAndLogsOperation(t *testing.T) {
 		t.Fatalf("expected confirm to send prepared MIME")
 	}
 	rawMessage := string(fake.lastRaw)
-	if !strings.Contains(rawMessage, "Hello from MailCLI.") || !strings.Contains(rawMessage, "Message-ID: "+messageID) {
+	if !strings.Contains(rawMessage, "Hello from MailSplice.") || !strings.Contains(rawMessage, "Message-ID: "+messageID) {
 		t.Fatalf("expected confirm to send the prepared intent body and message id, got %s", rawMessage)
 	}
 
@@ -324,7 +324,7 @@ func TestSendConfirmSendsPreparedIntentAndLogsOperation(t *testing.T) {
 	if !strings.Contains(logText, `"status":"prepared"`) || !strings.Contains(logText, `"status":"sent"`) {
 		t.Fatalf("expected prepared and sent log entries, got %s", logText)
 	}
-	if strings.Contains(logText, "Hello from MailCLI.") {
+	if strings.Contains(logText, "Hello from MailSplice.") {
 		t.Fatalf("operation log must not store full draft body: %s", logText)
 	}
 }
@@ -344,7 +344,7 @@ func TestSendConfirmRejectsAlreadySentIntent(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 	operationsPath := filepath.Join(t.TempDir(), "operations.jsonl")
 
@@ -430,7 +430,7 @@ func TestSendConfirmLogsFailedOperation(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 	operationsPath := filepath.Join(t.TempDir(), "operations.jsonl")
 
@@ -483,7 +483,7 @@ func TestSendConfirmLogsFailedOperation(t *testing.T) {
 	if !strings.Contains(string(rawLog), `"status":"failed"`) || !strings.Contains(string(rawLog), `"code":"transport_failed"`) {
 		t.Fatalf("expected failed operation log entry, got %s", string(rawLog))
 	}
-	if strings.Contains(string(rawLog), "Hello from MailCLI.") {
+	if strings.Contains(string(rawLog), "Hello from MailSplice.") {
 		t.Fatalf("operation log must not store full draft body: %s", string(rawLog))
 	}
 }
@@ -503,7 +503,7 @@ func TestOperationsListAndShowReadOperationLog(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	driverFactoryFunc = func(account config.AccountConfig) (driver.Driver, error) {
@@ -551,7 +551,7 @@ func TestOperationsListAndShowReadOperationLog(t *testing.T) {
 	if !strings.Contains(listOut.String(), `"operations"`) || !strings.Contains(listOut.String(), `"status": "sent"`) {
 		t.Fatalf("expected operations list to include sent entry, got %s", listOut.String())
 	}
-	if strings.Contains(listOut.String(), "Hello from MailCLI.") {
+	if strings.Contains(listOut.String(), "Hello from MailSplice.") {
 		t.Fatalf("operations list must not print full draft body: %s", listOut.String())
 	}
 
@@ -613,7 +613,7 @@ func TestReplyPrepareWritesIntentWithoutSending(t *testing.T) {
 	if strings.TrimSpace(result["intent_id"].(string)) == "" {
 		t.Fatalf("expected intent id in reply prepare result: %#v", result)
 	}
-	if !strings.Contains(result["confirm_command"].(string), "mailcli reply confirm") {
+	if !strings.Contains(result["confirm_command"].(string), "mailsplice reply confirm") {
 		t.Fatalf("expected reply confirm command, got %#v", result["confirm_command"])
 	}
 
@@ -926,7 +926,7 @@ func TestSendCommandDefaultsFromAddressFromAccountConfig(t *testing.T) {
   "account": "work",
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -965,7 +965,7 @@ func TestSendCommandReturnsStructuredAuthFailure(t *testing.T) {
   "from": {"address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -1005,7 +1005,7 @@ func TestSendCommandReturnsStructuredTypedAuthFailure(t *testing.T) {
   "from": {"address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -1044,7 +1044,7 @@ func TestSendCommandReturnsStructuredAccountNotFound(t *testing.T) {
   "from": {"address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -1169,7 +1169,7 @@ func TestSendCommandReturnsStructuredTransportNotConfigured(t *testing.T) {
   "from": {"address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()
@@ -1207,7 +1207,7 @@ func TestSendCommandReturnsStructuredTypedInvalidDriverConfig(t *testing.T) {
   "from": {"address": "support@nono.im"},
   "to": [{"address": "user@example.com"}],
   "subject": "Welcome",
-  "body_text": "Hello from MailCLI."
+  "body_text": "Hello from MailSplice."
 }`)
 
 	cmd := NewRootCmd()

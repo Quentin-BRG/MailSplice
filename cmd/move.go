@@ -5,8 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/policy"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func newMoveCmd() *cobra.Command {
@@ -32,7 +33,7 @@ Common dest-mailbox values: Archive, Trash, Spam, Sent`,
 			id := args[0]
 			dest := args[1]
 
-			selectedAccount, err := resolveSelectedAccount(configPath, account, "")
+			selectedAccount, id, err := resolveMessageTarget(configPath, account, id)
 			if err != nil {
 				return err
 			}
@@ -51,15 +52,27 @@ Common dest-mailbox values: Archive, Trash, Spam, Sent`,
 				return fmt.Errorf("driver %q does not support move", selectedAccount.Driver)
 			}
 
-			if err := w.Move(cmd.Context(), id, dest); err != nil {
+			request := policy.Request{
+				Action: policy.ActionMove, Account: selectedAccount.Name,
+				Payload: map[string]string{"id": id, "source_mailbox": selectedAccount.Mailbox, "destination_mailbox": dest},
+				Summary: fmt.Sprintf("move %s to %s", id, dest),
+			}
+			permit, err := authorize(cmd, request)
+			if err != nil {
+				return err
+			}
+			err = w.Move(cmd.Context(), id, dest)
+			recordPolicyResult(request, permit, err)
+			if err != nil {
 				return err
 			}
 
 			return writeJSON(cmd.OutOrStdout(), &schema.OperationResult{
-				OK:      true,
-				ID:      id,
-				Account: selectedAccount.Name,
-				Extra:   map[string]string{"dest_mailbox": dest},
+				OK:          true,
+				ID:          id,
+				QualifiedID: schema.QualifyID(selectedAccount.Name, id),
+				Account:     selectedAccount.Name,
+				Extra:       map[string]string{"dest_mailbox": dest},
 			})
 		},
 	}

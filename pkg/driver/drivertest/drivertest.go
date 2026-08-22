@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 // Driver is the minimum interface required by the shared conformance harness.
@@ -16,7 +16,7 @@ type Driver interface {
 	SendRaw(ctx context.Context, raw []byte) error
 }
 
-// Harness defines the shared baseline contract that MailCLI drivers should satisfy.
+// Harness defines the shared baseline contract that MailSplice drivers should satisfy.
 type Harness struct {
 	NewDriver        func(t *testing.T) Driver
 	NewMissingDriver func(t *testing.T) Driver

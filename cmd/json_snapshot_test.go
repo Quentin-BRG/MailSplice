@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nonozone/MailCli/internal/config"
-	mailindex "github.com/nonozone/MailCli/internal/index"
-	"github.com/nonozone/MailCli/pkg/driver"
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func TestParseCommandJSONSnapshot(t *testing.T) {
@@ -60,6 +60,7 @@ func TestGetCommandJSONSnapshot(t *testing.T) {
 func TestSearchCommandJSONSnapshot(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 	if err := store.Upsert(mailindex.IndexedMessage{
 		Account:   "demo",
 		Mailbox:   "INBOX",
@@ -101,6 +102,7 @@ func TestSearchCommandJSONSnapshot(t *testing.T) {
 func TestThreadsCommandJSONSnapshot(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{
@@ -181,6 +183,7 @@ func TestThreadsCommandJSONSnapshot(t *testing.T) {
 func TestThreadCommandJSONSnapshot(t *testing.T) {
 	indexPath := writeTempFile(t, "index.json", "{}\n")
 	store := mailindex.NewFileStore(indexPath)
+	t.Cleanup(func() { _ = store.Close() })
 
 	for _, item := range []mailindex.IndexedMessage{
 		{
@@ -245,6 +248,12 @@ func assertJSONSnapshot(t *testing.T, fixture string, actual []byte) {
 	t.Helper()
 
 	expectedPath := filepath.Join("testdata", "snapshots", fixture)
+	if os.Getenv("MAILSPLICE_UPDATE_GOLDEN") == "1" {
+		canonical := canonicalizeJSON(t, actual)
+		if err := os.WriteFile(expectedPath, append([]byte(canonical), '\n'), 0o644); err != nil {
+			t.Fatalf("update snapshot fixture %s: %v", expectedPath, err)
+		}
+	}
 	expected, err := os.ReadFile(expectedPath)
 	if err != nil {
 		t.Fatalf("expected snapshot fixture %s: %v", expectedPath, err)

@@ -1,22 +1,41 @@
+param(
+  [string]$Version = $(if ($env:MAILSPLICE_VERSION) { $env:MAILSPLICE_VERSION } else { "latest" }),
+  [string]$InstallDir = $(if ($env:MAILSPLICE_INSTALL_DIR) { $env:MAILSPLICE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\MailSplice" }),
+  [switch]$Uninstall
+)
+
 $ErrorActionPreference = "Stop"
+$Repo = if ($env:MAILSPLICE_REPO) { $env:MAILSPLICE_REPO } else { "Quentin-BRG/MailSplice" }
+$BaseUrlOverride = if ($env:MAILSPLICE_BASE_URL) { $env:MAILSPLICE_BASE_URL } else { "" }
+$DoUninstall = $Uninstall -or ($env:MAILSPLICE_UNINSTALL -in @("1", "true", "TRUE", "yes", "YES"))
 
-$Repo = if ($env:MAILCLI_REPO) { $env:MAILCLI_REPO } else { "nonozone/MailCli" }
-$Version = if ($env:MAILCLI_VERSION) { $env:MAILCLI_VERSION } else { "latest" }
-$InstallDir = if ($env:MAILCLI_INSTALL_DIR) { $env:MAILCLI_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\MailCLI" }
-$AutoConfigure = $env:MAILCLI_AGENT_AUTO_CONFIGURE -in @("1", "true", "TRUE", "yes", "YES")
-$Agents = if ($env:MAILCLI_AGENTS) { $env:MAILCLI_AGENTS.Split(",") | Where-Object { $_ } } else { @() }
-$BaseUrlOverride = if ($env:MAILCLI_BASE_URL) { $env:MAILCLI_BASE_URL } else { "" }
-
-function Get-MailCLIArchitecture {
+function Get-MailSpliceArchitecture {
   switch ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()) {
-    "x64" { "amd64"; break }
-    "arm64" { "arm64"; break }
+    "x64" { return "amd64" }
+    "arm64" { return "arm64" }
     default { throw "unsupported architecture: $([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)" }
   }
 }
 
-$Arch = Get-MailCLIArchitecture
-$Asset = "mailcli_windows_$Arch.zip"
+function Update-UserPath([string]$Directory, [bool]$Remove) {
+  $parts = @([Environment]::GetEnvironmentVariable("Path", "User") -split ";" | Where-Object { $_ -and $_ -ne $Directory })
+  if (-not $Remove) { $parts += $Directory }
+  [Environment]::SetEnvironmentVariable("Path", ($parts -join ";"), "User")
+}
+
+$Target = Join-Path $InstallDir "mailsplice.exe"
+if ($DoUninstall) {
+  if (Test-Path -LiteralPath $Target) { Remove-Item -LiteralPath $Target -Force }
+  if ((Test-Path -LiteralPath $InstallDir) -and -not (Get-ChildItem -LiteralPath $InstallDir -Force)) {
+    Remove-Item -LiteralPath $InstallDir -Force
+  }
+  Update-UserPath $InstallDir $true
+  Write-Host "MailSplice removed. Mailbox configuration, keyring credentials, policy and audit data were preserved."
+  exit 0
+}
+
+$Arch = Get-MailSpliceArchitecture
+$Asset = "mailsplice_windows_$Arch.zip"
 if ($BaseUrlOverride) {
   $BaseUrl = $BaseUrlOverride.TrimEnd("/")
 } elseif ($Version -eq "latest") {
@@ -25,55 +44,34 @@ if ($BaseUrlOverride) {
   $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
 }
 
-$TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mailcli-install-" + [System.Guid]::NewGuid().ToString("N"))
+$TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mailsplice-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TempDir | Out-Null
-
 try {
   $Archive = Join-Path $TempDir $Asset
-  $ChecksumFile = Join-Path $TempDir "checksums.txt"
-
-  Write-Host "Installing MailCLI from $Repo ($Version) for windows/$Arch"
+  $ChecksumFile = Join-Path $TempDir "SHA256SUMS"
+  Write-Host "Installing MailSplice from $Repo ($Version) for windows/$Arch"
   Invoke-WebRequest -Uri "$BaseUrl/$Asset" -OutFile $Archive
+  Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS" -OutFile $ChecksumFile
 
-  try {
-    Invoke-WebRequest -Uri "$BaseUrl/checksums.txt" -OutFile $ChecksumFile
-    $Expected = Get-Content $ChecksumFile |
-      ForEach-Object { $_.Trim() } |
-      Where-Object { $_ -match "\s$([regex]::Escape($Asset))$" } |
-      ForEach-Object { ($_ -split "\s+")[0].ToLowerInvariant() } |
-      Select-Object -First 1
-    if (-not $Expected) {
-      throw "checksum entry not found for $Asset"
-    }
-    $Actual = (Get-FileHash -Algorithm SHA256 -Path $Archive).Hash.ToLowerInvariant()
-    if ($Actual -ne $Expected) {
-      throw "checksum mismatch for $Asset"
-    }
-  } catch {
-    throw "checksum verification failed: $($_.Exception.Message)"
-  }
+  $Expected = Get-Content $ChecksumFile |
+    ForEach-Object { $_.Trim() } |
+    Where-Object { $_ -match "\s\*?$([regex]::Escape($Asset))$" } |
+    ForEach-Object { ($_ -split "\s+")[0].ToLowerInvariant() } |
+    Select-Object -First 1
+  if (-not $Expected) { throw "SHA256SUMS has no entry for $Asset" }
+  $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Archive).Hash.ToLowerInvariant()
+  if ($Actual -ne $Expected) { throw "checksum mismatch for $Asset" }
 
-  Expand-Archive -Path $Archive -DestinationPath $TempDir -Force
+  Expand-Archive -LiteralPath $Archive -DestinationPath $TempDir -Force
+  $Source = Join-Path $TempDir "mailsplice.exe"
+  if (-not (Test-Path -LiteralPath $Source)) { throw "$Asset does not contain mailsplice.exe" }
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-  $Target = Join-Path $InstallDir "mailcli.exe"
-  Copy-Item -Path (Join-Path $TempDir "mailcli.exe") -Destination $Target -Force
+  Copy-Item -LiteralPath $Source -Destination $Target -Force
+  Update-UserPath $InstallDir $false
+
+  & $Target doctor --install
   Write-Host "Installed: $Target"
-
-  $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-  if (-not (($UserPath -split ";") -contains $InstallDir)) {
-    Write-Warning "$InstallDir is not in your user PATH. Add it to PATH or call $Target directly."
-  }
-
-  if ($AutoConfigure) {
-    $Args = @("agent", "configure", "--mailcli-bin", $Target)
-    foreach ($Agent in $Agents) {
-      $Args += @("--agent", $Agent)
-    }
-    & $Target @Args
-  } else {
-    & $Target agent doctor --mailcli-bin $Target
-    Write-Host "To register MailCLI with detected agents, rerun with MAILCLI_AGENT_AUTO_CONFIGURE=1."
-  }
+  Write-Host "A new terminal will see 'mailsplice' on PATH. Start with: mailsplice account add"
 } finally {
-  Remove-Item -Path $TempDir -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $TempDir) { Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

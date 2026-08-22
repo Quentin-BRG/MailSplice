@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nonozone/MailCli/examples/internal/agent"
+	"github.com/Quentin-BRG/MailSplice/examples/internal/agent"
 )
 
 type options struct {
-	mailcliBin      string
+	mailspliceBin   string
 	account         string
 	fromAddress     string
 	fromName        string
@@ -59,12 +59,12 @@ func run() error {
 
 func parseArgs() options {
 	var opts options
-	flag.StringVar(&opts.mailcliBin, "mailcli-bin", "mailcli", "path to the mailcli binary")
-	flag.StringVar(&opts.account, "account", os.Getenv("MAILCLI_ACCOUNT"), "account name passed to mailcli reply")
-	flag.StringVar(&opts.fromAddress, "from-address", os.Getenv("MAILCLI_FROM_ADDRESS"), "from address for reply drafting")
-	flag.StringVar(&opts.fromName, "from-name", os.Getenv("MAILCLI_FROM_NAME"), "optional from display name")
-	flag.BoolVar(&opts.autoSend, "auto-send", os.Getenv("MAILCLI_AUTO_SEND") == "1", "send replies instead of printing draft JSON")
-	flag.BoolVar(&opts.dryRun, "dry-run", os.Getenv("MAILCLI_DRY_RUN") == "1", "compile MIME without sending")
+	flag.StringVar(&opts.mailspliceBin, "mailsplice-bin", "mailsplice", "path to the mailsplice binary")
+	flag.StringVar(&opts.account, "account", os.Getenv("MAILSPLICE_ACCOUNT"), "account name passed to mailsplice reply")
+	flag.StringVar(&opts.fromAddress, "from-address", os.Getenv("MAILSPLICE_FROM_ADDRESS"), "from address for reply drafting")
+	flag.StringVar(&opts.fromName, "from-name", os.Getenv("MAILSPLICE_FROM_NAME"), "optional from display name")
+	flag.BoolVar(&opts.autoSend, "auto-send", os.Getenv("MAILSPLICE_AUTO_SEND") == "1", "send replies instead of printing draft JSON")
+	flag.BoolVar(&opts.dryRun, "dry-run", os.Getenv("MAILSPLICE_DRY_RUN") == "1", "compile MIME without sending")
 	flag.BoolVar(&opts.draftReplies, "draft-replies", false, "ask the provider to draft replies for reply-worthy messages")
 	flag.StringVar(&opts.providerCommand, "provider-command", "", "optional external provider command")
 	flag.Var(&opts.providerArgs, "provider-arg", "repeatable argument for the external provider command")
@@ -199,7 +199,7 @@ func executeReply(draft map[string]any, opts options) error {
 	if err != nil {
 		return err
 	}
-	command := []string{opts.mailcliBin, "reply"}
+	command := []string{opts.mailspliceBin, "reply"}
 	if opts.dryRun {
 		command = append(command, "--dry-run")
 	}

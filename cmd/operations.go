@@ -3,8 +3,8 @@ package cmd
 import (
 	"fmt"
 
-	opstore "github.com/nonozone/MailCli/internal/operations"
-	"github.com/nonozone/MailCli/pkg/schema"
+	opstore "github.com/Quentin-BRG/MailSplice/internal/operations"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/spf13/cobra"
 )
 

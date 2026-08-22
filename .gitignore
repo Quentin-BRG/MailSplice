@@ -1,3 +1,4 @@
 .specability/
-mailcli
-dist/
+/mailsplice
+/mailsplice.exe
+/dist/

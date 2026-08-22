@@ -12,7 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nonozone/MailCli/internal/config"
+	"github.com/Quentin-BRG/MailSplice/internal/config"
+	"github.com/Quentin-BRG/MailSplice/internal/secrets"
+	"golang.org/x/term"
 )
 
 type accountAddResult struct {
@@ -23,11 +25,23 @@ type accountAddResult struct {
 	AuthMethod  string   `json:"auth_method"`
 	Email       string   `json:"email"`
 	SecretEnv   string   `json:"secret_env"`
+	SecretRef   string   `json:"secret_ref,omitempty"`
 	Inbound     bool     `json:"inbound"`
 	Outbound    bool     `json:"outbound"`
 	NextSteps   []string `json:"next_steps"`
 	Warnings    []string `json:"warnings,omitempty"`
 	Description string   `json:"description,omitempty"`
+}
+
+type accountListItem struct {
+	Name       string `json:"name"`
+	Provider   string `json:"provider,omitempty"`
+	Driver     string `json:"driver"`
+	AuthMethod string `json:"auth_method,omitempty"`
+	Username   string `json:"username,omitempty"`
+	Current    bool   `json:"current"`
+	Inbound    bool   `json:"inbound"`
+	Outbound   bool   `json:"outbound"`
 }
 
 type providerPreset struct {
@@ -59,6 +73,83 @@ func newAccountCmd() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(newAccountAddCmd())
+	cmd.AddCommand(newAccountListCmd())
+	cmd.AddCommand(newAccountUseCmd())
+	return cmd
+}
+
+func newAccountListCmd() *cobra.Command {
+	var configPath, format string
+	cmd := &cobra.Command{
+		Use: "list", Short: "List configured mailbox accounts without resolving secrets", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if configPath == "" {
+				configPath = config.DefaultPath()
+			}
+			cfg, err := config.LoadRaw(configPath)
+			if err != nil {
+				return err
+			}
+			items := make([]accountListItem, 0, len(cfg.Accounts))
+			for _, account := range cfg.Accounts {
+				items = append(items, accountListItem{
+					Name: account.Name, Provider: account.Provider, Driver: account.Driver,
+					AuthMethod: account.AuthMethod, Username: account.Username,
+					Current: account.Name == cfg.CurrentAccount,
+					Inbound: inboundConfigured(account), Outbound: outboundConfigured(account),
+				})
+			}
+			switch strings.ToLower(strings.TrimSpace(format)) {
+			case "json":
+				return writeJSON(cmd.OutOrStdout(), map[string]any{"current_account": cfg.CurrentAccount, "accounts": items})
+			case "", "text":
+				for _, item := range items {
+					marker := " "
+					if item.Current {
+						marker = "*"
+					}
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %-20s %-12s %-8s %s\n", marker, item.Name, item.Provider, item.Driver, item.Username)
+				}
+				return nil
+			default:
+				return fmt.Errorf("unsupported format: %s", format)
+			}
+		},
+	}
+	cmd.Flags().StringVar(&configPath, "config", "", "config file path")
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text, json")
+	return cmd
+}
+
+func newAccountUseCmd() *cobra.Command {
+	var configPath string
+	cmd := &cobra.Command{
+		Use: "use [account]", Short: "Set the current mailbox account", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if configPath == "" {
+				configPath = config.DefaultPath()
+			}
+			cfg, err := config.LoadRaw(configPath)
+			if err != nil {
+				return err
+			}
+			name := strings.TrimSpace(args[0])
+			if !configHasAccount(cfg, name) {
+				return fmt.Errorf("account not found: %s", name)
+			}
+			cfg.CurrentAccount = name
+			data, err := config.Marshal(cfg)
+			if err != nil {
+				return fmt.Errorf("marshal config: %w", err)
+			}
+			if err := os.WriteFile(configPath, data, 0o600); err != nil {
+				return fmt.Errorf("write config: %w", err)
+			}
+			_ = os.Chmod(configPath, 0o600)
+			return writeJSON(cmd.OutOrStdout(), map[string]any{"ok": true, "current_account": name, "config_path": configPath})
+		},
+	}
+	cmd.Flags().StringVar(&configPath, "config", "", "config file path")
 	return cmd
 }
 
@@ -78,6 +169,7 @@ func newAccountAddCmd() *cobra.Command {
 		outbound    bool
 		force       bool
 		format      string
+		secretStdin bool
 	)
 
 	cmd := &cobra.Command{
@@ -116,6 +208,16 @@ func newAccountAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if result.SecretRef != "" && (secretStdin || (cmd.InOrStdin() == os.Stdin && term.IsTerminal(int(os.Stdin.Fd())))) {
+				value, err := readSecret(cmd, secretStdin, fmt.Sprintf("Mailbox secret for %s: ", result.Account))
+				if err != nil {
+					return err
+				}
+				if err := secrets.Set(result.SecretRef, value); err != nil {
+					return err
+				}
+				result.NextSteps = append([]string{"Credential stored in the system keyring."}, result.NextSteps...)
+			}
 
 			switch strings.ToLower(strings.TrimSpace(format)) {
 			case "", "text":
@@ -132,9 +234,10 @@ func newAccountAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&configPath, "config", "", "config file path")
 	cmd.Flags().StringVar(&provider, "provider", "", "provider preset: gmail, outlook, microsoft365, qq, 163, generic-imap")
 	cmd.Flags().StringVar(&email, "email", "", "mailbox email address")
-	cmd.Flags().StringVar(&account, "account", "", "local MailCLI account name; defaults to a sanitized email address")
-	cmd.Flags().StringVar(&authMethod, "auth", "", "auth method: app_password, authorization_code, password")
-	cmd.Flags().StringVar(&passwordEnv, "password-env", "", "environment variable that will contain the mailbox password, app password, or authorization code")
+	cmd.Flags().StringVar(&account, "account", "", "local MailSplice account name; defaults to a sanitized email address")
+	cmd.Flags().StringVar(&authMethod, "auth", "", "auth method: oauth2, app_password, authorization_code, password")
+	cmd.Flags().StringVar(&passwordEnv, "password-env", "", "legacy environment variable for the credential; keyring is the default")
+	cmd.Flags().BoolVar(&secretStdin, "secret-stdin", false, "read the credential from stdin and store it in the system keyring")
 	cmd.Flags().StringVar(&mailbox, "mailbox", "INBOX", "default mailbox")
 	cmd.Flags().StringVar(&host, "host", "", "IMAP host override; required for generic-imap")
 	cmd.Flags().IntVar(&port, "port", 0, "IMAP port override")
@@ -170,9 +273,6 @@ func fillAccountAddOptions(out io.Writer, reader *bufio.Reader, opts *accountAdd
 		if strings.TrimSpace(opts.email) == "" {
 			return fmt.Errorf("--email is required when --format json is used")
 		}
-		if strings.TrimSpace(opts.passwordEnv) == "" {
-			return fmt.Errorf("--password-env is required when --format json is used")
-		}
 		return nil
 	}
 
@@ -190,18 +290,6 @@ func fillAccountAddOptions(out io.Writer, reader *bufio.Reader, opts *accountAdd
 			return err
 		}
 		opts.email = value
-	}
-	if strings.TrimSpace(opts.passwordEnv) == "" {
-		defaultEnv := defaultSecretEnv(opts.provider)
-		fmt.Fprintf(out, "Secret environment variable [%s]\n", defaultEnv)
-		value, err := readPromptValue(out, reader, "Secret env")
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(value) == "" {
-			value = defaultEnv
-		}
-		opts.passwordEnv = value
 	}
 	value, err := readPromptValue(out, reader, "Enable outbound SMTP? [Y/n]")
 	if err != nil && !errors.Is(err, errPromptEOF) {
@@ -236,10 +324,7 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		return accountAddResult{}, fmt.Errorf("email is required")
 	}
 	secretEnv := strings.TrimSpace(opts.passwordEnv)
-	if secretEnv == "" {
-		secretEnv = defaultSecretEnv(preset.Name)
-	}
-	if !validEnvName(secretEnv) {
+	if secretEnv != "" && !validEnvName(secretEnv) {
 		return accountAddResult{}, fmt.Errorf("--password-env must be a valid environment variable name")
 	}
 	accountName := strings.TrimSpace(opts.account)
@@ -271,6 +356,13 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 	if err != nil {
 		return accountAddResult{}, err
 	}
+	secretRef := ""
+	if secretEnv == "" && authMethod != "oauth2" {
+		secretRef, err = secrets.AccountRef(accountName, "imap-password")
+		if err != nil {
+			return accountAddResult{}, err
+		}
+	}
 	account := config.AccountConfig{
 		Name:       accountName,
 		Provider:   preset.Name,
@@ -279,9 +371,17 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		Host:       imapHost,
 		Port:       imapPort,
 		Username:   email,
-		Password:   envReference(secretEnv),
+		SecretRef:  secretRef,
 		TLS:        preset.IMAPTLS,
 		Mailbox:    firstNonEmpty(opts.mailbox, "INBOX"),
+	}
+	if authMethod == "oauth2" && preset.Name == "gmail" {
+		account.OAuthAuthURL = "https://accounts.google.com/o/oauth2/v2/auth"
+		account.OAuthTokenURL = "https://oauth2.googleapis.com/token"
+		account.OAuthScopes = []string{gmailMailScope}
+	}
+	if secretEnv != "" {
+		account.Password = envReference(secretEnv)
 	}
 	outbound := opts.outbound && (preset.OutboundByDefault || opts.smtpHost != "") && smtpHost != ""
 	if !outbound && opts.smtpPort != 0 && smtpHost == "" {
@@ -294,7 +394,11 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		account.SMTPHost = smtpHost
 		account.SMTPPort = smtpPort
 		account.SMTPUsername = email
-		account.SMTPPassword = envReference(secretEnv)
+		if secretEnv != "" {
+			account.SMTPPassword = envReference(secretEnv)
+		} else if secretRef != "" {
+			account.SMTPSecretRef = secretRef
+		}
 		account.SMTPTLS = preset.SMTPTLS
 	}
 
@@ -328,14 +432,26 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		return accountAddResult{}, fmt.Errorf("set config permissions: %w", err)
 	}
 
+	warnings := append([]string(nil), preset.Warnings...)
 	nextSteps := []string{
-		fmt.Sprintf("Set %s in your shell or secret manager before running config test.", secretEnv),
-		fmt.Sprintf("Run mailcli config doctor --config %s", opts.configPath),
-		fmt.Sprintf("Run mailcli config test --config %s --account %s", opts.configPath, accountName),
+		fmt.Sprintf("Run mailsplice config doctor --config %s", opts.configPath),
+		fmt.Sprintf("Run mailsplice config test --config %s --account %s", opts.configPath, accountName),
+	}
+	if authMethod == "oauth2" {
+		if preset.Name == "gmail" {
+			nextSteps = append([]string{fmt.Sprintf("Run mailsplice auth google --account %s --client-json <desktop-client.json>.", accountName)}, nextSteps...)
+		} else {
+			nextSteps = append([]string{"Populate the provider OAuth endpoints, client ID, scopes and keyring refresh-token reference before config test."}, nextSteps...)
+			warnings = append(warnings, "Automatic OAuth onboarding is currently available only for Gmail; generic XOAUTH2 runtime remains provider-neutral.")
+		}
+	} else if secretEnv != "" {
+		nextSteps = append([]string{fmt.Sprintf("Set %s in your shell or secret manager before running config test.", secretEnv)}, nextSteps...)
+	} else {
+		nextSteps = append([]string{fmt.Sprintf("Run mailsplice secrets set --account %s --kind imap-password if the credential was not entered now.", accountName)}, nextSteps...)
 	}
 	nextSteps = append(nextSteps, preset.NextSteps...)
 	if outbound {
-		nextSteps = append(nextSteps, "Use mailcli config capabilities to confirm send/reply support before enabling outbound automation.")
+		nextSteps = append(nextSteps, "Use mailsplice config capabilities to confirm send/reply support before enabling outbound automation.")
 	}
 
 	status := "configured"
@@ -350,10 +466,11 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		AuthMethod:  authMethod,
 		Email:       email,
 		SecretEnv:   secretEnv,
+		SecretRef:   secretRef,
 		Inbound:     true,
 		Outbound:    outbound,
 		NextSteps:   nextSteps,
-		Warnings:    preset.Warnings,
+		Warnings:    warnings,
 		Description: preset.Description,
 	}, nil
 }
@@ -376,7 +493,13 @@ func writeAccountAddText(out io.Writer, result accountAddResult) {
 	fmt.Fprintf(out, "Configured account %q for %s.\n", result.Account, result.Provider)
 	fmt.Fprintf(out, "Config: %s\n", result.ConfigPath)
 	fmt.Fprintf(out, "Email: %s\n", result.Email)
-	fmt.Fprintf(out, "Auth: %s via ${%s}\n", result.AuthMethod, result.SecretEnv)
+	if result.SecretRef != "" {
+		fmt.Fprintf(out, "Auth: %s via system keyring (%s)\n", result.AuthMethod, result.SecretRef)
+	} else if result.AuthMethod == "oauth2" {
+		fmt.Fprintln(out, "Auth: OAuth 2.0; tokens are stored in the system keyring after authorization")
+	} else {
+		fmt.Fprintf(out, "Auth: %s via ${%s}\n", result.AuthMethod, result.SecretEnv)
+	}
 	if result.Outbound {
 		fmt.Fprintln(out, "Outbound SMTP: enabled")
 	} else {
@@ -415,7 +538,7 @@ func providerPresets() []providerPreset {
 			Name:                "gmail",
 			Aliases:             []string{"google"},
 			DisplayName:         "Gmail",
-			Description:         "Gmail IMAP with app password authentication.",
+			Description:         "Gmail IMAP/SMTP with OAuth 2.0 or an app password.",
 			AuthMethod:          "app_password",
 			DefaultSecretSuffix: "GMAIL_APP_PASSWORD",
 			IMAPHost:            "imap.gmail.com",
@@ -426,8 +549,8 @@ func providerPresets() []providerPreset {
 			SMTPTLS:             true,
 			OutboundByDefault:   true,
 			NextSteps: []string{
-				"Enable IMAP in Gmail settings if it is disabled.",
-				"Use a Google app password; do not put your normal Google password in config.",
+				"Prefer --auth oauth2 and then run mailsplice auth google.",
+				"An app password remains available for personal accounts with 2-Step Verification; never use the normal Google password.",
 			},
 		},
 		{
@@ -445,7 +568,7 @@ func providerPresets() []providerPreset {
 				"Run config test. If authentication fails, the account likely requires OAuth or an admin-enabled SMTP/IMAP policy.",
 			},
 			Warnings: []string{
-				"Outlook and Microsoft 365 OAuth is not implemented in MailCLI yet; this preset is read-first.",
+				"Automatic Microsoft OAuth onboarding is not included; password login works only where the account policy still permits it.",
 			},
 		},
 		{
@@ -463,7 +586,7 @@ func providerPresets() []providerPreset {
 				"Ask your Microsoft 365 admin whether IMAP and SMTP AUTH are enabled for this mailbox.",
 			},
 			Warnings: []string{
-				"OAuth support is planned but not implemented; this preset may not work on tenants that block password-style IMAP.",
+				"Automatic Microsoft OAuth onboarding is not included; this preset may not work on tenants that block password-style IMAP.",
 			},
 		},
 		{
@@ -532,12 +655,12 @@ func accountNameFromEmail(email string) string {
 func defaultSecretEnv(provider string) string {
 	preset, err := resolveProviderPreset(provider)
 	if err == nil && preset.DefaultSecretSuffix != "" {
-		return "MAILCLI_" + preset.DefaultSecretSuffix
+		return "MAILSPLICE_" + preset.DefaultSecretSuffix
 	}
 	name := strings.ToUpper(accountNamePattern.ReplaceAllString(strings.ToLower(strings.TrimSpace(provider)), "_"))
 	name = strings.Trim(name, "_")
 	if name == "" {
 		name = "MAILBOX"
 	}
-	return "MAILCLI_" + name + "_PASSWORD"
+	return "MAILSPLICE_" + name + "_PASSWORD"
 }

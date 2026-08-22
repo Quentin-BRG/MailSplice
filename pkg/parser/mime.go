@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/jhillyerd/enmime"
-	"github.com/nonozone/MailCli/pkg/schema"
 )
 
 func readEnvelope(raw []byte) (*enmime.Envelope, error) {

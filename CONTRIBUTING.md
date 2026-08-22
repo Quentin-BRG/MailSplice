@@ -1,80 +1,49 @@
-[中文](CONTRIBUTING.zh-CN.md) | English
+# Contributing to MailSplice
 
-# Contributing to MailCLI
+MailSplice is a local-first mail CLI for people and agents. Contributions should
+improve protocol compatibility, deterministic mail normalization, agent-facing
+contracts or the safety of mailbox operations without weakening the other areas.
 
-MailCLI is an open-source, AI-native email interface project.
+Read [`README.md`](README.md), [`docs/development.md`](docs/development.md) and
+[`docs/security.md`](docs/security.md) before changing public behavior. Open an
+issue first for a new driver, a schema-breaking change or a new mutation.
 
-The goal is not to become a traditional terminal mail client. The goal is to build stable machine-facing contracts for email-driven agent workflows.
-
-## Before You Start
-
-- Read [README.md](README.md)
-- Read [Agent Workflows](docs/en/agent-workflows.md)
-- Read [Driver Extension Spec](docs/en/spec/driver-extension.md) if you want to add a provider
-- Read the relevant spec before changing a public contract
-- Open an issue first for major behavior, schema, or architecture changes
-
-## What We Want Help With
-
-- parser quality and fixture coverage
-- provider and driver compatibility
-- outbound MIME correctness
-- agent workflow examples
-- documentation and contributor experience
-
-## Contribution Rules
-
-- Keep the core provider-agnostic
-- Do not add provider-specific business rules to the parser unless they are clearly generalizable
-- Keep protocol logic in drivers, content logic in parsers, MIME generation in the composer, and orchestration in `cmd`
-- Contract changes must update docs and tests together
-- Prefer small pull requests with a clear scope
-
-## Development Basics
+## Development checks
 
 ```bash
 go test ./...
-go build ./cmd/mailcli
-go test ./examples
-make demo-local-thread-check
+go vet ./...
+test -z "$(gofmt -l .)"
+go build ./cmd/mailsplice
 ```
 
-## Pull Requests
+Pull requests should explain the behavior change, its safety impact and the tests
+that prove it. Update documentation and JSON/golden fixtures with public contract
+changes.
 
-Please include:
+## Design rules
 
-- what changed
-- why it changed
-- how it was tested
-- docs updates when contracts or workflows changed
+- Keep transport in `pkg/driver`, content normalization in `pkg/parser`, MIME
+  generation in `pkg/composer`, and CLI orchestration in `cmd`.
+- Keep provider-specific defaults out of the generic parser and schema.
+- Never write raw credentials or OAuth tokens to config, logs, command arguments,
+  JSON responses or test snapshots.
+- Every network mutation must pass through `internal/policy` before it begins.
+- Confirmation payloads must bind every effectful value, including attachment
+  bytes.
+- Every email-derived output must remain explicitly untrusted.
+- Every cross-account message reference must use the qualified identity contract.
+- Diagnostics belong on stderr; structured command output belongs on stdout.
+- Tests that open a SQLite store must close it.
 
-## Contract-Sensitive Changes
+## Security reports
 
-Open an issue before changing:
+Do not open a public issue for a credential leak, policy bypass, cross-account ID
+confusion, OAuth vulnerability or approval replay. Use GitHub's private security
+reporting for this repository.
 
-- `StandardMessage`
-- `DraftMessage`
-- `ReplyDraft`
-- `SendResult`
-- command output shapes
-- driver extension boundaries
+## License and provenance
 
-Driver contributors should also read:
-
-- [Parser Contributor Guide](docs/en/contributing/parser.md) if you want to improve shared parsing behavior
-- [Adding a Driver](docs/en/contributing/drivers.md)
-
-## Language And Docs
-
-- Main project docs are maintained in English and Chinese as separate files
-- Prefer cross-links between languages instead of inline bilingual duplication
-- If you update a user-facing doc, update both language versions unless the content is intentionally language-specific
-
-## Review Standard
-
-Changes are favored when they improve at least one of these without weakening the others:
-
-- AI workflow usability
-- separation of concerns
-- machine-facing stability
-- contributor clarity
+Contributions are accepted under Apache-2.0. Preserve `NOTICE`, `UPSTREAM.md` and
+applicable third-party licenses. New runtime dependencies require an updated
+`THIRD_PARTY_NOTICES.md`.

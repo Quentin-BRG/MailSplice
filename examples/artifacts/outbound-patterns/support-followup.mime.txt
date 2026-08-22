@@ -1,14 +1,14 @@
 From: Nono Support <support@nono.im>
 To: Example Sender <sender@example.com>
 Subject: Re: Plaintext message
-Message-ID: <generated@mailcli.local>
+Message-ID: <generated@mailsplice.local>
 In-Reply-To: <plain-123@example.com>
 References: <plain-123@example.com>
 Date: Sat, 28 Mar 2026 01:15:35 +0000
 MIME-Version: 1.0
-Content-Type: multipart/alternative; boundary=mailcli-example-boundary-support
+Content-Type: multipart/alternative; boundary=mailsplice-example-boundary-support
 
---mailcli-example-boundary-support
+--mailsplice-example-boundary-support
 Content-Transfer-Encoding: 8bit
 Content-Type: text/plain; charset=UTF-8
 
@@ -22,7 +22,7 @@ We checked your request and need one detail before we can proceed:
 You can reply directly to this thread.
 
 Original request received and queued.
---mailcli-example-boundary-support
+--mailsplice-example-boundary-support
 Content-Transfer-Encoding: 8bit
 Content-Type: text/html; charset=UTF-8
 
@@ -36,4 +36,4 @@ Content-Type: text/html; charset=UTF-8
 <blockquote>
 <p>Original request received and queued.</p>
 </blockquote>
---mailcli-example-boundary-support--
+--mailsplice-example-boundary-support--

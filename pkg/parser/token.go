@@ -3,7 +3,7 @@ package parser
 import (
 	"strings"
 
-	"github.com/nonozone/MailCli/pkg/schema"
+	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 func estimateTokenUsage(input string) *schema.TokenUsage {
