@@ -37,6 +37,7 @@ func newConfigInitCmd() *cobra.Command {
 		configPath      string
 		account         string
 		driverName      string
+		email           string
 		host            string
 		port            int
 		username        string
@@ -78,6 +79,7 @@ func newConfigInitCmd() *cobra.Command {
 			accountConfig, err := buildInitialAccountConfig(initialAccountOptions{
 				account:         account,
 				driverName:      driverName,
+				email:           email,
 				host:            host,
 				port:            port,
 				username:        username,
@@ -126,6 +128,7 @@ func newConfigInitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&configPath, "config", "", "config file path")
 	cmd.Flags().StringVar(&account, "account", "", "account name")
 	cmd.Flags().StringVar(&driverName, "driver", "", "driver type: imap, dir, stub")
+	cmd.Flags().StringVar(&email, "email", "", "mailbox email address; defaults to --username")
 	cmd.Flags().StringVar(&host, "host", "", "IMAP host")
 	cmd.Flags().IntVar(&port, "port", 993, "IMAP port")
 	cmd.Flags().StringVar(&username, "username", "", "IMAP username")
@@ -145,6 +148,7 @@ func newConfigInitCmd() *cobra.Command {
 type initialAccountOptions struct {
 	account         string
 	driverName      string
+	email           string
 	host            string
 	port            int
 	username        string
@@ -186,6 +190,7 @@ func buildInitialAccountConfig(opts initialAccountOptions) (config.AccountConfig
 		account.Host = strings.TrimSpace(opts.host)
 		account.Port = opts.port
 		account.Username = strings.TrimSpace(opts.username)
+		account.Email = firstNonEmpty(opts.email, account.Username)
 		if strings.TrimSpace(opts.passwordEnv) != "" {
 			account.Password = envReference(opts.passwordEnv)
 		} else {
@@ -292,6 +297,9 @@ func newConfigShowCmd() *cobra.Command {
 				fmt.Fprintf(out, "\n  name:     %s\n", acc.Name)
 				if acc.Provider != "" {
 					fmt.Fprintf(out, "  provider: %s\n", acc.Provider)
+				}
+				if acc.Email != "" {
+					fmt.Fprintf(out, "  email:    %s\n", acc.Email)
 				}
 				fmt.Fprintf(out, "  driver:   %s\n", acc.Driver)
 				if acc.AuthMethod != "" {

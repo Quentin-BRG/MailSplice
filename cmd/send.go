@@ -663,7 +663,7 @@ func applyDefaultFromAddress(account config.AccountConfig, current **schema.Addr
 		return
 	}
 
-	address := firstNonEmpty(account.SMTPUsername, account.Username)
+	address := firstNonEmpty(account.Email, account.SMTPUsername, account.Username)
 	if address == "" {
 		return
 	}

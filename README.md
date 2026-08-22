@@ -124,13 +124,20 @@ For automation, provide the values explicitly:
 mailsplice account add \
   --provider generic-imap \
   --email user@example.com \
+  --username 'domain\mail-user' \
   --account work \
   --host imap.example.com --port 993 \
-  --smtp-host smtp.example.com --smtp-port 465 \
+  --smtp-host smtp.example.com --smtp-port 587 \
+  --smtp-username 'domain\mail-user' \
   --format json
 
 mailsplice secrets set --account work --kind imap-password
 ```
+
+`--email` is the mailbox address used in outgoing messages. `--username` and
+`--smtp-username` are optional authentication logins for servers where those
+values differ from the address. All generated authenticated SMTP configurations
+use TLS: port 465 is implicit TLS and other ports negotiate STARTTLS.
 
 The password prompt is masked. `--stdin` exists for an explicit secret-manager
 pipeline; secrets are never accepted as command-line values.

@@ -48,6 +48,7 @@ func TestConfigInitWritesIMAPConfigWithEnvironmentSecretReferences(t *testing.T)
 		"current_account: work",
 		"name: work",
 		"driver: imap",
+		"email: user@example.com",
 		"host: imap.example.com",
 		"password: ${MAILSPLICE_IMAP_PASSWORD}",
 		"smtp_password: ${MAILSPLICE_SMTP_PASSWORD}",

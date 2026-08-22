@@ -914,7 +914,7 @@ func TestSendCommandDefaultsFromAddressFromAccountConfig(t *testing.T) {
 		driverFactoryFunc = restoreDriver
 	})
 
-	configPath := writeTempFile(t, "config.yaml", "current_account: work\naccounts:\n  - name: work\n    driver: fake\n    username: support@nono.im\n")
+	configPath := writeTempFile(t, "config.yaml", "current_account: work\naccounts:\n  - name: work\n    driver: fake\n    email: support@nono.im\n    username: domain\\mail-user\n")
 	loadConfigFunc = config.Load
 
 	fake := &fakeSendDriver{}
@@ -940,7 +940,7 @@ func TestSendCommandDefaultsFromAddressFromAccountConfig(t *testing.T) {
 	}
 
 	if !strings.Contains(string(fake.lastRaw), "From: support@nono.im") {
-		t.Fatalf("expected configured account username to fill missing From header, got %s", string(fake.lastRaw))
+		t.Fatalf("expected configured mailbox email to fill missing From header, got %s", string(fake.lastRaw))
 	}
 }
 

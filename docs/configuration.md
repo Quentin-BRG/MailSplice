@@ -13,10 +13,11 @@ accounts:
   - name: work
     provider: generic-imap
     driver: imap
+    email: user@example.com
     auth_method: password
     host: imap.example.com
     port: 993
-    username: user@example.com
+    username: domain\mail-user
     secret_ref: keyring:accounts/work/imap-password
     tls: true
     mailbox: INBOX
@@ -25,8 +26,8 @@ accounts:
     sent_mailbox: Sent
     drafts_mailbox: Drafts
     smtp_host: smtp.example.com
-    smtp_port: 465
-    smtp_username: user@example.com
+    smtp_port: 587
+    smtp_username: domain\mail-user
     smtp_secret_ref: keyring:accounts/work/imap-password
     smtp_tls: true
 ```
@@ -34,6 +35,9 @@ accounts:
 `driver: imap` is the generic network driver. `driver: dir` reads local `.eml`
 fixtures and `driver: stub` is for tests. Relative `path` values on directory
 accounts resolve relative to `config.yaml`.
+
+`email` is the mailbox address used as the default sender. `username` and
+`smtp_username` are transport login identifiers and may differ from that address.
 
 Only the selected account's secrets are resolved. A missing keyring entry for one
 account cannot block unrelated accounts.
@@ -73,7 +77,9 @@ oauth_scopes:
 ```
 
 The IMAP and SMTP driver uses SASL XOAUTH2 and refreshes access tokens through the
-configured token endpoint. `mailsplice auth google` provides the complete Google
+configured token endpoint. Password SMTP authentication negotiates PLAIN first
+and falls back to LOGIN when that is the only compatible mechanism advertised
+over TLS. `mailsplice auth google` provides the complete Google
 Desktop OAuth onboarding flow. Other providers can populate the same generic
 fields and keyring references with their provider-approved authorization flow.
 

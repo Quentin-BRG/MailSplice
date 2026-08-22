@@ -37,6 +37,7 @@ type accountListItem struct {
 	Name       string `json:"name"`
 	Provider   string `json:"provider,omitempty"`
 	Driver     string `json:"driver"`
+	Email      string `json:"email,omitempty"`
 	AuthMethod string `json:"auth_method,omitempty"`
 	Username   string `json:"username,omitempty"`
 	Current    bool   `json:"current"`
@@ -56,7 +57,6 @@ type providerPreset struct {
 	IMAPTLS             bool
 	SMTPHost            string
 	SMTPPort            int
-	SMTPTLS             bool
 	OutboundByDefault   bool
 	NextSteps           []string
 	Warnings            []string
@@ -94,7 +94,7 @@ func newAccountListCmd() *cobra.Command {
 			for _, account := range cfg.Accounts {
 				items = append(items, accountListItem{
 					Name: account.Name, Provider: account.Provider, Driver: account.Driver,
-					AuthMethod: account.AuthMethod, Username: account.Username,
+					Email: firstNonEmpty(account.Email, account.Username), AuthMethod: account.AuthMethod, Username: account.Username,
 					Current: account.Name == cfg.CurrentAccount,
 					Inbound: inboundConfigured(account), Outbound: outboundConfigured(account),
 				})
@@ -108,7 +108,7 @@ func newAccountListCmd() *cobra.Command {
 					if item.Current {
 						marker = "*"
 					}
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %-20s %-12s %-8s %s\n", marker, item.Name, item.Provider, item.Driver, item.Username)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %-20s %-12s %-8s %s\n", marker, item.Name, item.Provider, item.Driver, firstNonEmpty(item.Email, item.Username))
 				}
 				return nil
 			default:
@@ -155,21 +155,23 @@ func newAccountUseCmd() *cobra.Command {
 
 func newAccountAddCmd() *cobra.Command {
 	var (
-		configPath  string
-		provider    string
-		email       string
-		account     string
-		authMethod  string
-		passwordEnv string
-		mailbox     string
-		host        string
-		port        int
-		smtpHost    string
-		smtpPort    int
-		outbound    bool
-		force       bool
-		format      string
-		secretStdin bool
+		configPath   string
+		provider     string
+		email        string
+		username     string
+		account      string
+		authMethod   string
+		passwordEnv  string
+		mailbox      string
+		host         string
+		port         int
+		smtpHost     string
+		smtpPort     int
+		smtpUsername string
+		outbound     bool
+		force        bool
+		format       string
+		secretStdin  bool
 	)
 
 	cmd := &cobra.Command{
@@ -186,19 +188,21 @@ func newAccountAddCmd() *cobra.Command {
 			reader := bufio.NewReader(cmd.InOrStdin())
 			interactive := strings.ToLower(strings.TrimSpace(format)) != "json"
 			opts := accountAddOptions{
-				configPath:  configPath,
-				provider:    provider,
-				email:       email,
-				account:     account,
-				authMethod:  authMethod,
-				passwordEnv: passwordEnv,
-				mailbox:     mailbox,
-				host:        host,
-				port:        port,
-				smtpHost:    smtpHost,
-				smtpPort:    smtpPort,
-				outbound:    outbound,
-				force:       force,
+				configPath:   configPath,
+				provider:     provider,
+				email:        email,
+				username:     username,
+				account:      account,
+				authMethod:   authMethod,
+				passwordEnv:  passwordEnv,
+				mailbox:      mailbox,
+				host:         host,
+				port:         port,
+				smtpHost:     smtpHost,
+				smtpPort:     smtpPort,
+				smtpUsername: smtpUsername,
+				outbound:     outbound,
+				force:        force,
 			}
 			if err := fillAccountAddOptions(cmd.OutOrStdout(), reader, &opts, interactive); err != nil {
 				return err
@@ -234,6 +238,7 @@ func newAccountAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&configPath, "config", "", "config file path")
 	cmd.Flags().StringVar(&provider, "provider", "", "provider preset: gmail, outlook, microsoft365, qq, 163, generic-imap")
 	cmd.Flags().StringVar(&email, "email", "", "mailbox email address")
+	cmd.Flags().StringVar(&username, "username", "", "IMAP login; defaults to --email")
 	cmd.Flags().StringVar(&account, "account", "", "local MailSplice account name; defaults to a sanitized email address")
 	cmd.Flags().StringVar(&authMethod, "auth", "", "auth method: oauth2, app_password, authorization_code, password")
 	cmd.Flags().StringVar(&passwordEnv, "password-env", "", "legacy environment variable for the credential; keyring is the default")
@@ -243,6 +248,7 @@ func newAccountAddCmd() *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", 0, "IMAP port override")
 	cmd.Flags().StringVar(&smtpHost, "smtp-host", "", "SMTP host override")
 	cmd.Flags().IntVar(&smtpPort, "smtp-port", 0, "SMTP port override")
+	cmd.Flags().StringVar(&smtpUsername, "smtp-username", "", "SMTP login; defaults to --username")
 	cmd.Flags().BoolVar(&outbound, "outbound", true, "configure SMTP when the provider preset supports it")
 	cmd.Flags().BoolVar(&force, "force", false, "replace an existing account with the same name")
 	cmd.Flags().StringVar(&format, "format", "text", "output format: text, json")
@@ -250,19 +256,21 @@ func newAccountAddCmd() *cobra.Command {
 }
 
 type accountAddOptions struct {
-	configPath  string
-	provider    string
-	email       string
-	account     string
-	authMethod  string
-	passwordEnv string
-	mailbox     string
-	host        string
-	port        int
-	smtpHost    string
-	smtpPort    int
-	outbound    bool
-	force       bool
+	configPath   string
+	provider     string
+	email        string
+	username     string
+	account      string
+	authMethod   string
+	passwordEnv  string
+	mailbox      string
+	host         string
+	port         int
+	smtpHost     string
+	smtpPort     int
+	smtpUsername string
+	outbound     bool
+	force        bool
 }
 
 func fillAccountAddOptions(out io.Writer, reader *bufio.Reader, opts *accountAddOptions, interactive bool) error {
@@ -335,6 +343,8 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 	if authMethod == "" {
 		authMethod = preset.AuthMethod
 	}
+	username := firstNonEmpty(opts.username, email)
+	smtpUsername := firstNonEmpty(opts.smtpUsername, username)
 	imapHost := firstNonEmpty(opts.host, preset.IMAPHost)
 	imapPort := opts.port
 	if imapPort == 0 {
@@ -367,10 +377,11 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		Name:       accountName,
 		Provider:   preset.Name,
 		Driver:     "imap",
+		Email:      email,
 		AuthMethod: authMethod,
 		Host:       imapHost,
 		Port:       imapPort,
-		Username:   email,
+		Username:   username,
 		SecretRef:  secretRef,
 		TLS:        preset.IMAPTLS,
 		Mailbox:    firstNonEmpty(opts.mailbox, "INBOX"),
@@ -384,8 +395,8 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 		account.Password = envReference(secretEnv)
 	}
 	outbound := opts.outbound && (preset.OutboundByDefault || opts.smtpHost != "") && smtpHost != ""
-	if !outbound && opts.smtpPort != 0 && smtpHost == "" {
-		return accountAddResult{}, fmt.Errorf("--smtp-host is required when --smtp-port is provided")
+	if !outbound && (opts.smtpPort != 0 || strings.TrimSpace(opts.smtpUsername) != "") && smtpHost == "" {
+		return accountAddResult{}, fmt.Errorf("--smtp-host is required when SMTP options are provided")
 	}
 	if outbound && smtpPort <= 0 {
 		return accountAddResult{}, fmt.Errorf("--smtp-port must be greater than 0 when SMTP is configured")
@@ -393,13 +404,15 @@ func addAccount(opts accountAddOptions) (accountAddResult, error) {
 	if outbound {
 		account.SMTPHost = smtpHost
 		account.SMTPPort = smtpPort
-		account.SMTPUsername = email
+		account.SMTPUsername = smtpUsername
 		if secretEnv != "" {
 			account.SMTPPassword = envReference(secretEnv)
 		} else if secretRef != "" {
 			account.SMTPSecretRef = secretRef
 		}
-		account.SMTPTLS = preset.SMTPTLS
+		// MailSplice refuses authenticated SMTP without TLS. Port 465 uses
+		// implicit TLS; every other configured port must negotiate STARTTLS.
+		account.SMTPTLS = true
 	}
 
 	replaced := false
@@ -546,7 +559,6 @@ func providerPresets() []providerPreset {
 			IMAPTLS:             true,
 			SMTPHost:            "smtp.gmail.com",
 			SMTPPort:            465,
-			SMTPTLS:             true,
 			OutboundByDefault:   true,
 			NextSteps: []string{
 				"Prefer --auth oauth2 and then run mailsplice auth google.",
@@ -601,7 +613,6 @@ func providerPresets() []providerPreset {
 			IMAPTLS:             true,
 			SMTPHost:            "smtp.qq.com",
 			SMTPPort:            465,
-			SMTPTLS:             true,
 			OutboundByDefault:   true,
 			NextSteps: []string{
 				"Enable IMAP/SMTP in QQ Mail settings and generate an authorization code.",
@@ -619,7 +630,6 @@ func providerPresets() []providerPreset {
 			IMAPTLS:             true,
 			SMTPHost:            "smtp.163.com",
 			SMTPPort:            465,
-			SMTPTLS:             true,
 			OutboundByDefault:   true,
 			NextSteps: []string{
 				"Enable IMAP/SMTP in 163 Mail settings and generate an authorization code.",

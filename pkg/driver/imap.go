@@ -825,7 +825,7 @@ func sendSMTP(cfg smtpConfig, from string, to []string, raw []byte) error {
 		}
 		auth = &xoauth2SMTPAuth{username: cfg.username, token: token}
 	} else {
-		auth = smtp.PlainAuth("", cfg.username, cfg.password, cfg.host)
+		auth = &passwordSMTPAuth{host: cfg.host, username: cfg.username, password: cfg.password}
 	}
 
 	if cfg.useTLS && cfg.port == 465 {
@@ -890,6 +890,59 @@ func (a *xoauth2SMTPAuth) Next(_ []byte, more bool) ([]byte, error) {
 		return []byte{}, nil
 	}
 	return nil, nil
+}
+
+// passwordSMTPAuth negotiates a compatible password mechanism
+// advertised by the server. PLAIN remains the preferred interoperable path;
+// LOGIN is required by some Exchange deployments. Both are refused unless the
+// SMTP connection is already protected by TLS.
+type passwordSMTPAuth struct {
+	host      string
+	username  string
+	password  string
+	loginStep int
+}
+
+func (a *passwordSMTPAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	if !server.TLS {
+		return "", nil, errors.New("refusing to send SMTP password over a non-TLS connection")
+	}
+	if !strings.EqualFold(strings.TrimSuffix(server.Name, "."), strings.TrimSuffix(a.host, ".")) {
+		return "", nil, fmt.Errorf("SMTP server name %q does not match configured host %q", server.Name, a.host)
+	}
+
+	if smtpMechanismAdvertised(server.Auth, "PLAIN") {
+		return smtp.PlainAuth("", a.username, a.password, a.host).Start(server)
+	}
+	if smtpMechanismAdvertised(server.Auth, "LOGIN") {
+		a.loginStep = 0
+		return "LOGIN", nil, nil
+	}
+	return "", nil, errors.New("SMTP server advertises neither PLAIN nor LOGIN password authentication")
+}
+
+func (a *passwordSMTPAuth) Next(challenge []byte, more bool) ([]byte, error) {
+	if !more {
+		return nil, nil
+	}
+	a.loginStep++
+	switch a.loginStep {
+	case 1:
+		return []byte(a.username), nil
+	case 2:
+		return []byte(a.password), nil
+	default:
+		return nil, fmt.Errorf("unexpected SMTP LOGIN challenge after credentials: %q", challenge)
+	}
+}
+
+func smtpMechanismAdvertised(advertised []string, target string) bool {
+	for _, mechanism := range advertised {
+		if strings.EqualFold(strings.TrimSpace(mechanism), target) {
+			return true
+		}
+	}
+	return false
 }
 
 func sendSMTPTLS(addr, host string, auth smtp.Auth, from string, to []string, raw []byte) error {

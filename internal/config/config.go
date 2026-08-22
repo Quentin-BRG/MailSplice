@@ -27,6 +27,7 @@ type AccountConfig struct {
 	Name                 string   `yaml:"name"`
 	Provider             string   `yaml:"provider,omitempty"`
 	Driver               string   `yaml:"driver"`
+	Email                string   `yaml:"email,omitempty"`
 	AuthMethod           string   `yaml:"auth_method,omitempty"`
 	OAuthClientID        string   `yaml:"oauth_client_id,omitempty"`
 	OAuthClientSecretRef string   `yaml:"oauth_client_secret_ref,omitempty"`

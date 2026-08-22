@@ -10,7 +10,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	cfg := Config{
 		CurrentAccount: "local",
 		Accounts: []AccountConfig{
-			{Name: "local", Provider: "gmail", Driver: "imap", AuthMethod: "app_password"},
+			{Name: "local", Provider: "gmail", Driver: "imap", Email: "user@example.com", AuthMethod: "app_password"},
 		},
 	}
 
@@ -27,8 +27,8 @@ func TestConfigRoundTrip(t *testing.T) {
 	if got.CurrentAccount != "local" {
 		t.Fatalf("expected round-trip config")
 	}
-	if got.Accounts[0].Provider != "gmail" || got.Accounts[0].AuthMethod != "app_password" {
-		t.Fatalf("expected provider/auth_method to survive round-trip, got %+v", got.Accounts[0])
+	if got.Accounts[0].Provider != "gmail" || got.Accounts[0].Email != "user@example.com" || got.Accounts[0].AuthMethod != "app_password" {
+		t.Fatalf("expected provider/email/auth_method to survive round-trip, got %+v", got.Accounts[0])
 	}
 }
 

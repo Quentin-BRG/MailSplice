@@ -42,6 +42,7 @@ func TestAccountAddGmailWritesProviderPresetWithSecretReferences(t *testing.T) {
 		"current_account: personal",
 		"name: personal",
 		"driver: imap",
+		"email: user@gmail.com",
 		"host: imap.gmail.com",
 		"port: 993",
 		"username: user@gmail.com",
@@ -221,11 +222,13 @@ func TestAccountAddGenericIMAPUsesExplicitHosts(t *testing.T) {
 		"--config", configPath,
 		"--provider", "generic-imap",
 		"--email", "user@example.com",
+		"--username", "domain\\mail-user",
 		"--password-env", "MAILSPLICE_GENERIC_PASSWORD",
 		"--host", "imap.example.com",
 		"--port", "993",
 		"--smtp-host", "smtp.example.com",
-		"--smtp-port", "465",
+		"--smtp-port", "587",
+		"--smtp-username", "domain\\smtp-user",
 		"--format", "json",
 	})
 
@@ -239,9 +242,13 @@ func TestAccountAddGenericIMAPUsesExplicitHosts(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"provider: generic-imap",
+		"email: user@example.com",
+		"username: domain\\mail-user",
 		"host: imap.example.com",
 		"smtp_host: smtp.example.com",
-		"smtp_port: 465",
+		"smtp_port: 587",
+		"smtp_username: domain\\smtp-user",
+		"smtp_tls: true",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected generic config to contain %q, got:\n%s", want, text)
