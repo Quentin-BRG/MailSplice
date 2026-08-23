@@ -261,6 +261,14 @@ individual failures remain. In that case `status` is `partial` and the command
 returns a non-zero exit code. A recovered transport interruption does not
 require the calling agent to orchestrate a second command.
 
+IMAP connection attempts are bounded to 15 seconds and network inactivity to
+60 seconds. The inactivity deadline slides forward while bytes are flowing, so
+large messages can take longer than one minute without being cut off. A
+half-closed or silent server returns control to the retry layer instead of
+leaving an agent command blocked indefinitely. IMAP IDLE uses a separate,
+periodically restarted deadline so long-running mailbox watches remain efficient
+while still recovering from dead connections.
+
 Every remote or indexed message exposes both its provider ID and a stable
 account-qualified ID:
 

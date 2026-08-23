@@ -1,9 +1,14 @@
 package driver
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +17,285 @@ import (
 	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 	"github.com/emersion/go-imap"
 )
+
+func TestNewIMAPDriverUsesBoundedNetworkTimeouts(t *testing.T) {
+	raw, err := newIMAPDriver(config.AccountConfig{
+		Driver:   "imap",
+		Host:     "imap.example.com",
+		Port:     993,
+		Username: "user@example.com",
+		Password: "secret",
+		TLS:      true,
+	})
+	if err != nil {
+		t.Fatalf("new IMAP driver: %v", err)
+	}
+
+	drv := raw.(*imapDriver)
+	if drv.dialTimeout != defaultIMAPDialTimeout {
+		t.Fatalf("expected dial timeout %s, got %s", defaultIMAPDialTimeout, drv.dialTimeout)
+	}
+	if drv.activityTimeout != defaultIMAPActivityTimeout {
+		t.Fatalf("expected activity timeout %s, got %s", defaultIMAPActivityTimeout, drv.activityTimeout)
+	}
+}
+
+func TestIMAPDriverConnectClosesTransportWhenGreetingTimesOut(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	transportClosed := make(chan error, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			transportClosed <- acceptErr
+			return
+		}
+		defer conn.Close()
+		buffer := make([]byte, 1)
+		_, readErr := conn.Read(buffer)
+		transportClosed <- readErr
+	}()
+
+	address := listener.Addr().(*net.TCPAddr)
+	drv := &imapDriver{
+		host:            address.IP.String(),
+		port:            address.Port,
+		username:        "user@example.com",
+		password:        "secret",
+		mailbox:         "INBOX",
+		authMethod:      "password",
+		dialTimeout:     500 * time.Millisecond,
+		activityTimeout: 100 * time.Millisecond,
+	}
+
+	if _, err := drv.connect(); err == nil {
+		t.Fatal("expected the silent greeting to time out")
+	}
+
+	select {
+	case err := <-transportClosed:
+		if err == nil {
+			t.Fatal("expected the server-side read to observe the closed transport")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("transport remained open after the greeting timeout")
+	}
+}
+
+func TestCloseIMAPSessionTerminatesAfterLogoutFailure(t *testing.T) {
+	session := &fakeIMAPSession{logoutErr: errors.New("connection already closed")}
+	closeIMAPSession(session)
+	if session.logoutCount != 1 {
+		t.Fatalf("expected one graceful logout attempt, got %d", session.logoutCount)
+	}
+	if session.terminateCount != 1 {
+		t.Fatalf("expected transport termination after logout, got %d", session.terminateCount)
+	}
+}
+
+func TestIMAPDriverCancellationTerminatesBlockedFetch(t *testing.T) {
+	session := &blockingIMAPSession{
+		fakeIMAPSession: &fakeIMAPSession{},
+		started:         make(chan struct{}),
+		terminated:      make(chan struct{}),
+	}
+	drv := newTestIMAPDriver(session)
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := drv.FetchRaw(ctx, "1")
+		result <- err
+	}()
+
+	select {
+	case <-session.started:
+	case <-time.After(time.Second):
+		t.Fatal("blocked FETCH did not start")
+	}
+	cancel()
+
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context cancellation, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation did not terminate the blocked FETCH")
+	}
+}
+
+func TestIMAPDriverFetchRawTimesOutWhenServerStopsResponding(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	stopServer := make(chan struct{})
+	fetchStarted := make(chan struct{})
+	serverErr := make(chan error, 1)
+	t.Cleanup(func() {
+		close(stopServer)
+		_ = listener.Close()
+	})
+	go func() {
+		serverErr <- serveTestIMAP(listener, fetchStarted, func(_ net.Conn, _ string) (bool, error) {
+			<-stopServer
+			return false, nil
+		})
+	}()
+
+	address := listener.Addr().(*net.TCPAddr)
+	drv := &imapDriver{
+		host:            address.IP.String(),
+		port:            address.Port,
+		username:        "user@example.com",
+		password:        "secret",
+		mailbox:         "INBOX",
+		authMethod:      "password",
+		dialTimeout:     500 * time.Millisecond,
+		activityTimeout: 100 * time.Millisecond,
+	}
+	drv.connectFunc = drv.connect
+
+	started := time.Now()
+	_, err = drv.FetchRaw(context.Background(), "message@example.com")
+	elapsed := time.Since(started)
+	if err == nil {
+		t.Fatal("expected a stalled FETCH command to time out")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("stalled FETCH exceeded its bounded timeout: %s", elapsed)
+	}
+
+	select {
+	case <-fetchStarted:
+	case err := <-serverErr:
+		t.Fatalf("server stopped before FETCH: %v", err)
+	default:
+		t.Fatal("client never reached the deliberately stalled FETCH command")
+	}
+}
+
+func TestIMAPDriverFetchRawAllowsContinuousProgressPastActivityTimeout(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	fetchStarted := make(chan struct{})
+	serverErr := make(chan error, 1)
+	t.Cleanup(func() { _ = listener.Close() })
+	rawMessage := []byte("From: sender@example.com\r\nMessage-ID: <message@example.com>\r\nSubject: slow message\r\n\r\nbody")
+	go func() {
+		serverErr <- serveTestIMAP(listener, fetchStarted, func(conn net.Conn, tag string) (bool, error) {
+			if _, err := fmt.Fprintf(conn, "* 1 FETCH (BODY[] {%d}\r\n", len(rawMessage)); err != nil {
+				return false, err
+			}
+			time.Sleep(40 * time.Millisecond)
+
+			chunkSize := (len(rawMessage) + 3) / 4
+			for start := 0; start < len(rawMessage); start += chunkSize {
+				end := start + chunkSize
+				if end > len(rawMessage) {
+					end = len(rawMessage)
+				}
+				if _, err := conn.Write(rawMessage[start:end]); err != nil {
+					return false, err
+				}
+				time.Sleep(40 * time.Millisecond)
+			}
+			_, err := fmt.Fprintf(conn, ")\r\n%s OK FETCH completed\r\n", tag)
+			return true, err
+		})
+	}()
+
+	address := listener.Addr().(*net.TCPAddr)
+	drv := &imapDriver{
+		host:            address.IP.String(),
+		port:            address.Port,
+		username:        "user@example.com",
+		password:        "secret",
+		mailbox:         "INBOX",
+		authMethod:      "password",
+		dialTimeout:     500 * time.Millisecond,
+		activityTimeout: 120 * time.Millisecond,
+	}
+	drv.connectFunc = drv.connect
+
+	started := time.Now()
+	raw, err := drv.FetchRaw(context.Background(), "message@example.com")
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatalf("continuous FETCH progress should succeed: %v", err)
+	}
+	if !bytes.Equal(raw, rawMessage) {
+		t.Fatalf("unexpected slow FETCH body: %q", raw)
+	}
+	if elapsed <= drv.activityTimeout {
+		t.Fatalf("test did not exceed activity timeout: elapsed=%s timeout=%s", elapsed, drv.activityTimeout)
+	}
+
+	select {
+	case <-fetchStarted:
+	case err := <-serverErr:
+		t.Fatalf("server stopped before FETCH: %v", err)
+	default:
+		t.Fatal("client never reached the fragmented FETCH command")
+	}
+}
+
+type testIMAPFetchHandler func(net.Conn, string) (bool, error)
+
+func serveTestIMAP(listener net.Listener, fetchStarted chan<- struct{}, handleFetch testIMAPFetchHandler) error {
+	conn, err := listener.Accept()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := fmt.Fprint(conn, "* OK MailSplice timeout test ready\r\n"); err != nil {
+		return err
+	}
+
+	scanner := bufio.NewScanner(conn)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 2 {
+			continue
+		}
+		tag := fields[0]
+		command := strings.ToUpper(fields[1])
+		switch command {
+		case "CAPABILITY":
+			_, err = fmt.Fprintf(conn, "* CAPABILITY IMAP4rev1\r\n%s OK CAPABILITY completed\r\n", tag)
+		case "LOGIN":
+			_, err = fmt.Fprintf(conn, "%s OK LOGIN completed\r\n", tag)
+		case "EXAMINE", "SELECT":
+			_, err = fmt.Fprintf(conn, "* FLAGS (\\Seen)\r\n* 1 EXISTS\r\n* 0 RECENT\r\n%s OK [READ-ONLY] mailbox selected\r\n", tag)
+		case "SEARCH":
+			_, err = fmt.Fprintf(conn, "* SEARCH 1\r\n%s OK SEARCH completed\r\n", tag)
+		case "FETCH":
+			close(fetchStarted)
+			var keepServing bool
+			keepServing, err = handleFetch(conn, tag)
+			if !keepServing || err != nil {
+				return err
+			}
+		case "LOGOUT":
+			_, err = fmt.Fprintf(conn, "* BYE logging out\r\n%s OK LOGOUT completed\r\n", tag)
+		default:
+			_, err = fmt.Fprintf(conn, "%s BAD unsupported test command\r\n", tag)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
 
 func TestResolveFetchTargetUID(t *testing.T) {
 	target, err := resolveFetchTarget("imap:uid:42")
@@ -392,6 +676,9 @@ type fakeIMAPSession struct {
 	skipMessage     bool
 	mailboxStatus   *imap.MailboxStatus
 	messages        []*imap.Message
+	logoutErr       error
+	logoutCount     int
+	terminateCount  int
 }
 
 func (f *fakeIMAPSession) Select(name string, readOnly bool) (*imap.MailboxStatus, error) {
@@ -421,6 +708,12 @@ func (f *fakeIMAPSession) UidFetch(seqset *imap.SeqSet, items []imap.FetchItem, 
 }
 
 func (f *fakeIMAPSession) Logout() error {
+	f.logoutCount++
+	return f.logoutErr
+}
+
+func (f *fakeIMAPSession) Terminate() error {
+	f.terminateCount++
 	return nil
 }
 
@@ -461,4 +754,23 @@ func (f *fakeIMAPSession) sendMessage(ch chan *imap.Message, uid uint32) error {
 		},
 	}
 	return nil
+}
+
+type blockingIMAPSession struct {
+	*fakeIMAPSession
+	started    chan struct{}
+	terminated chan struct{}
+	once       sync.Once
+}
+
+func (s *blockingIMAPSession) Fetch(_ *imap.SeqSet, _ []imap.FetchItem, messages chan *imap.Message) error {
+	close(s.started)
+	<-s.terminated
+	close(messages)
+	return context.Canceled
+}
+
+func (s *blockingIMAPSession) Terminate() error {
+	s.once.Do(func() { close(s.terminated) })
+	return s.fakeIMAPSession.Terminate()
 }

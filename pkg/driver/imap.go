@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	netmail "net/mail"
 	"net/smtp"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Quentin-BRG/MailSplice/internal/config"
@@ -23,16 +25,18 @@ import (
 )
 
 type imapDriver struct {
-	host        string
-	port        int
-	username    string
-	password    string
-	useTLS      bool
-	mailbox     string
-	smtp        smtpConfig
-	authMethod  string
-	accessToken func(context.Context) (string, error)
-	connectFunc func() (imapSession, error)
+	host            string
+	port            int
+	username        string
+	password        string
+	useTLS          bool
+	mailbox         string
+	smtp            smtpConfig
+	authMethod      string
+	accessToken     func(context.Context) (string, error)
+	connectFunc     func() (imapSession, error)
+	dialTimeout     time.Duration
+	activityTimeout time.Duration
 }
 
 type smtpConfig struct {
@@ -55,6 +59,79 @@ type imapSession interface {
 	UidCopy(seqset *imap.SeqSet, dest string) error
 	Expunge(ch chan uint32) error
 	Logout() error
+	Terminate() error
+}
+
+type imapClientSession struct {
+	*imapclient.Client
+	transport *activityTimeoutConn
+}
+
+func (s *imapClientSession) setActivityTimeout(timeout time.Duration) error {
+	return s.transport.setActivityTimeout(timeout)
+}
+
+type activityTimeoutConn struct {
+	net.Conn
+	timeout atomic.Int64
+}
+
+func newActivityTimeoutConn(conn net.Conn, timeout time.Duration) (*activityTimeoutConn, error) {
+	wrapped := &activityTimeoutConn{Conn: conn}
+	if err := wrapped.setActivityTimeout(timeout); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return wrapped, nil
+}
+
+func (c *activityTimeoutConn) setActivityTimeout(timeout time.Duration) error {
+	c.timeout.Store(int64(timeout))
+	if timeout <= 0 {
+		return c.Conn.SetDeadline(time.Time{})
+	}
+	return c.Conn.SetDeadline(time.Now().Add(timeout))
+}
+
+func (c *activityTimeoutConn) refreshDeadline() error {
+	timeout := time.Duration(c.timeout.Load())
+	if timeout <= 0 {
+		return nil
+	}
+	return c.Conn.SetDeadline(time.Now().Add(timeout))
+}
+
+func (c *activityTimeoutConn) Read(buffer []byte) (int, error) {
+	if err := c.refreshDeadline(); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(buffer)
+}
+
+func (c *activityTimeoutConn) Write(buffer []byte) (int, error) {
+	if err := c.refreshDeadline(); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(buffer)
+}
+
+type activityTimeoutDialer struct {
+	dialer          net.Dialer
+	activityTimeout time.Duration
+	transport       *activityTimeoutConn
+}
+
+func (d *activityTimeoutDialer) Dial(network, address string) (net.Conn, error) {
+	conn, err := d.dialer.Dial(network, address)
+	if err != nil {
+		return nil, err
+	}
+	wrapped, err := newActivityTimeoutConn(conn, d.activityTimeout)
+	if err != nil {
+		return nil, err
+	}
+	d.transport = wrapped
+	return wrapped, nil
 }
 
 type fetchTargetKind int
@@ -63,6 +140,12 @@ const (
 	fetchTargetSequence fetchTargetKind = iota + 1
 	fetchTargetUID
 	fetchTargetMessageID
+)
+
+const (
+	defaultIMAPDialTimeout     = 15 * time.Second
+	defaultIMAPActivityTimeout = 60 * time.Second
+	imapTCPKeepAlive           = 30 * time.Second
 )
 
 type fetchTarget struct {
@@ -110,13 +193,15 @@ func newIMAPDriver(account config.AccountConfig) (Driver, error) {
 	}
 
 	driver := &imapDriver{
-		host:       account.Host,
-		port:       account.Port,
-		username:   account.Username,
-		password:   account.Password,
-		useTLS:     imapTLS,
-		mailbox:    mailbox,
-		authMethod: authMethod,
+		host:            account.Host,
+		port:            account.Port,
+		username:        account.Username,
+		password:        account.Password,
+		useTLS:          imapTLS,
+		mailbox:         mailbox,
+		authMethod:      authMethod,
+		dialTimeout:     defaultIMAPDialTimeout,
+		activityTimeout: defaultIMAPActivityTimeout,
 		smtp: smtpConfig{
 			host:       account.SMTPHost,
 			port:       account.SMTPPort,
@@ -134,6 +219,23 @@ func newIMAPDriver(account config.AccountConfig) (Driver, error) {
 	return driver, nil
 }
 
+func closeIMAPSession(session imapSession) {
+	_ = session.Logout()
+	_ = session.Terminate()
+}
+
+func terminateIMAPSessionOnCancel(ctx context.Context, session imapSession) func() {
+	finished := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = session.Terminate()
+		case <-finished:
+		}
+	}()
+	return func() { close(finished) }
+}
+
 // ─── Driver interface ────────────────────────────────────────────────────────
 
 func (d *imapDriver) List(ctx context.Context, query schema.SearchQuery) ([]schema.MessageMetaSummary, error) {
@@ -141,7 +243,9 @@ func (d *imapDriver) List(ctx context.Context, query schema.SearchQuery) ([]sche
 	if err != nil {
 		return nil, err
 	}
-	defer client.Logout()
+	defer closeIMAPSession(client)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, client)
+	defer stopCancellation()
 
 	mailboxName := d.mailbox
 	if stringsTrim(query.Mailbox) != "" {
@@ -284,7 +388,9 @@ func (d *imapDriver) FetchRaw(ctx context.Context, id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer client.Logout()
+	defer closeIMAPSession(client)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, client)
+	defer stopCancellation()
 
 	if _, err := client.Select(d.mailbox, true); err != nil {
 		return nil, err
@@ -346,7 +452,9 @@ func (d *imapDriver) FetchRawBulk(ctx context.Context, ids []string) ([]BulkMess
 	if err != nil {
 		return nil, err
 	}
-	defer client.Logout()
+	defer closeIMAPSession(client)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, client)
+	defer stopCancellation()
 
 	if _, err := client.Select(d.mailbox, true); err != nil {
 		return nil, err
@@ -373,7 +481,9 @@ func (d *imapDriver) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	defer client.Logout()
+	defer closeIMAPSession(client)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, client)
+	defer stopCancellation()
 
 	if _, err := client.Select(d.mailbox, false); err != nil {
 		return err
@@ -400,7 +510,9 @@ func (d *imapDriver) Move(ctx context.Context, id, destMailbox string) error {
 	if err != nil {
 		return err
 	}
-	defer client.Logout()
+	defer closeIMAPSession(client)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, client)
+	defer stopCancellation()
 
 	if _, err := client.Select(d.mailbox, false); err != nil {
 		return err
@@ -431,7 +543,9 @@ func (d *imapDriver) MarkRead(ctx context.Context, id string, read bool) error {
 	if err != nil {
 		return err
 	}
-	defer client.Logout()
+	defer closeIMAPSession(client)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, client)
+	defer stopCancellation()
 
 	if _, err := client.Select(d.mailbox, false); err != nil {
 		return err
@@ -522,6 +636,13 @@ func (d *imapDriver) resolveUID(ctx context.Context, client imapSession, id stri
 
 func (d *imapDriver) connect() (imapSession, error) {
 	addr := fmt.Sprintf("%s:%d", d.host, d.port)
+	dialer := &activityTimeoutDialer{
+		dialer: net.Dialer{
+			Timeout:   d.dialTimeout,
+			KeepAlive: imapTCPKeepAlive,
+		},
+		activityTimeout: d.activityTimeout,
+	}
 
 	var (
 		c   *imapclient.Client
@@ -531,9 +652,9 @@ func (d *imapDriver) connect() (imapSession, error) {
 	if d.useTLS {
 		tlsConfig := &tls.Config{ServerName: d.host, MinVersion: tls.VersionTLS12}
 		if d.port == 993 {
-			c, err = imapclient.DialTLS(addr, tlsConfig)
+			c, err = imapclient.DialWithDialerTLS(dialer, addr, tlsConfig)
 		} else {
-			c, err = imapclient.Dial(addr)
+			c, err = imapclient.DialWithDialer(dialer, addr)
 			if err == nil {
 				var supported bool
 				supported, err = c.SupportStartTLS()
@@ -549,17 +670,25 @@ func (d *imapDriver) connect() (imapSession, error) {
 			}
 		}
 	} else {
-		c, err = imapclient.Dial(addr)
+		c, err = imapclient.DialWithDialer(dialer, addr)
 	}
 	if err != nil {
+		if dialer.transport != nil {
+			_ = dialer.transport.Close()
+		}
 		return nil, err
 	}
+	if dialer.transport == nil {
+		_ = c.Terminate()
+		return nil, errors.New("IMAP transport was not initialized")
+	}
+	client := &imapClientSession{Client: c, transport: dialer.transport}
 
 	var authErr error
 	if d.authMethod == "oauth2" {
 		token, err := d.accessToken(context.Background())
 		if err != nil {
-			_ = c.Logout()
+			closeIMAPSession(client)
 			return nil, fmt.Errorf("%w: refresh OAuth token: %v", ErrAuthFailed, err)
 		}
 		authErr = c.Authenticate(&xoauth2SASLClient{username: d.username, token: token})
@@ -567,11 +696,11 @@ func (d *imapDriver) connect() (imapSession, error) {
 		authErr = c.Login(d.username, d.password)
 	}
 	if authErr != nil {
-		_ = c.Logout()
+		closeIMAPSession(client)
 		return nil, fmt.Errorf("%w: %v", ErrAuthFailed, authErr)
 	}
 
-	return c, nil
+	return client, nil
 }
 
 // ─── Fetch helpers ───────────────────────────────────────────────────────────

@@ -88,6 +88,13 @@ STARTTLS. With `smtp_tls: true`, SMTP port 465 uses implicit TLS and other ports
 (including 587) negotiate STARTTLS. Authenticated network connections without
 TLS are rejected, and TLS 1.2 or newer is required.
 
+MailSplice bounds IMAP connection attempts to 15 seconds and network inactivity
+to 60 seconds. The inactivity deadline is renewed on every read or write, so a
+large message may transfer for longer while continuous progress is being made.
+Silent and half-closed connections fail predictably so synchronization and watch
+recovery can reconnect. IMAP IDLE is restarted every two minutes under a longer
+dedicated inactivity deadline.
+
 OAuth authorization and token endpoints must use HTTPS. The Google desktop flow
 uses PKCE, a random state value, a five-minute timeout and an OS-selected loopback
 port that is closed immediately after the callback.

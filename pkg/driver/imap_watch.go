@@ -10,6 +10,8 @@ import (
 	imapclient "github.com/emersion/go-imap/client"
 )
 
+const imapIdleRestartInterval = 2 * time.Minute
+
 // Watch monitors mailbox using IMAP IDLE, reconnecting automatically on error.
 func (d *imapDriver) Watch(ctx context.Context, mailbox string) (<-chan WatchEvent, error) {
 	ch := make(chan WatchEvent, 32)
@@ -51,15 +53,19 @@ func (d *imapDriver) idleOnce(ctx context.Context, mailbox string, ch chan<- Wat
 	if err != nil {
 		return err
 	}
-	defer sess.Logout()
+	defer closeIMAPSession(sess)
+	stopCancellation := terminateIMAPSessionOnCancel(ctx, sess)
+	defer stopCancellation()
 
-	// We need the real *imapclient.Client for IDLE.
-	realClient, ok := sess.(*imapclient.Client)
+	// We need the real timeout-aware client session for IDLE.
+	realSession, ok := sess.(*imapClientSession)
 	if !ok {
 		// In test contexts the session may be a fake; treat as unsupported.
 		<-ctx.Done()
 		return nil
 	}
+	realClient := realSession.Client
+	defer func() { _ = realSession.setActivityTimeout(d.activityTimeout) }()
 
 	mbox, err := realClient.Select(mailbox, true)
 	if err != nil {
@@ -71,14 +77,29 @@ func (d *imapDriver) idleOnce(ctx context.Context, mailbox string, ch chan<- Wat
 	updates := make(chan imapclient.Update, 32)
 	realClient.Updates = updates
 
-	stop := make(chan struct{})
+	startIdle := func() (chan struct{}, chan error, error) {
+		// IDLE is intentionally longer than ordinary commands, but still bounded.
+		// Restarting it periodically both keeps the session alive and guarantees
+		// that a half-closed connection cannot wait forever.
+		if err := realSession.setActivityTimeout(imapIdleRestartInterval + d.activityTimeout); err != nil {
+			return nil, nil, err
+		}
+		stop := make(chan struct{})
+		idleErr := make(chan error, 1)
+		go func() {
+			idleErr <- realClient.Idle(stop, &imapclient.IdleOptions{
+				LogoutTimeout: imapIdleRestartInterval,
+			})
+		}()
+		return stop, idleErr, nil
+	}
+
+	stop, idleErr, err := startIdle()
+	if err != nil {
+		return err
+	}
 	var stopOnce sync.Once
 	doStop := func() { stopOnce.Do(func() { close(stop) }) }
-
-	idleErr := make(chan error, 1)
-	go func() {
-		idleErr <- realClient.Idle(stop, nil)
-	}()
 
 	defer doStop()
 
@@ -86,6 +107,7 @@ func (d *imapDriver) idleOnce(ctx context.Context, mailbox string, ch chan<- Wat
 		select {
 		case <-ctx.Done():
 			doStop()
+			_ = realClient.Terminate()
 			<-idleErr
 			return nil
 
@@ -104,6 +126,9 @@ func (d *imapDriver) idleOnce(ctx context.Context, mailbox string, ch chan<- Wat
 			// New messages arrived — exit IDLE to fetch their IDs.
 			doStop()
 			if err := <-idleErr; err != nil {
+				return err
+			}
+			if err := realSession.setActivityTimeout(d.activityTimeout); err != nil {
 				return err
 			}
 
@@ -143,12 +168,11 @@ func (d *imapDriver) idleOnce(ctx context.Context, mailbox string, ch chan<- Wat
 			}
 
 			// Re-enter IDLE.
+			stop, idleErr, err = startIdle()
+			if err != nil {
+				return err
+			}
 			stopOnce = sync.Once{}
-			stop = make(chan struct{})
-			idleErr = make(chan error, 1)
-			go func() {
-				idleErr <- realClient.Idle(stop, nil)
-			}()
 		}
 	}
 }
