@@ -10,12 +10,12 @@ import (
 
 	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
 	"github.com/Quentin-BRG/MailSplice/internal/policy"
-	"github.com/Quentin-BRG/MailSplice/pkg/driver"
 	"github.com/Quentin-BRG/MailSplice/pkg/parser"
 	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
 type syncResult struct {
+	Status         string `json:"status"`
 	Account        string `json:"account,omitempty"`
 	Mailbox        string `json:"mailbox,omitempty"`
 	ListedCount    int    `json:"listed_count"`
@@ -23,6 +23,8 @@ type syncResult struct {
 	IndexedCount   int    `json:"indexed_count"`
 	SkippedCount   int    `json:"skipped_count"`
 	RefreshedCount int    `json:"refreshed_count"`
+	BatchCount     int    `json:"batch_count"`
+	RetryCount     int    `json:"retry_count"`
 	ErrorCount     int    `json:"error_count,omitempty"`
 	IndexPath      string `json:"index_path,omitempty"`
 }
@@ -53,17 +55,18 @@ func newSyncCmd() *cobra.Command {
 				return err
 			}
 
-			drv, err := driverFactoryFunc(selectedAccount)
-			if err != nil {
-				return err
-			}
-
 			queryMailbox := strings.TrimSpace(mailbox)
 			if queryMailbox == "" {
 				queryMailbox = selectedAccount.Mailbox
 			}
 			if strings.TrimSpace(queryMailbox) == "" {
 				queryMailbox = "INBOX"
+			}
+			selectedAccount.Mailbox = queryMailbox
+
+			drv, err := driverFactoryFunc(selectedAccount)
+			if err != nil {
+				return err
 			}
 
 			mailQuery := schema.SearchQuery{
@@ -77,7 +80,7 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			items, err := drv.List(cmd.Context(), mailQuery)
+			items, listRetryCount, err := listForSync(cmd.Context(), drv, mailQuery)
 			if err != nil {
 				recordPolicyResult(request, permit, err)
 				return err
@@ -90,6 +93,8 @@ func newSyncCmd() *cobra.Command {
 			indexedCount := 0
 			skippedCount := 0
 			refreshedCount := 0
+			batchCount := 0
+			retryCount := listRetryCount
 			errorCount := 0
 
 			// Bulk-check which IDs already exist to avoid re-fetching.
@@ -119,67 +124,63 @@ func newSyncCmd() *cobra.Command {
 				}
 			}
 
-			// Use BulkFetcher when the driver supports it (single IMAP connection).
-			type rawEntry struct {
-				id  string
-				raw []byte
-				err error
-			}
-			rawEntries := make([]rawEntry, 0, len(idsToFetch))
-
-			if bf, ok := drv.(driver.BulkFetcher); ok && len(idsToFetch) > 0 {
-				bulk, err := bf.FetchRawBulk(cmd.Context(), idsToFetch)
+			// Fetch and checkpoint small batches. A failed IMAP session only retries
+			// the unfinished IDs, while completed batches remain durable in SQLite.
+			for start := 0; start < len(idsToFetch); start += syncFetchBatchSize {
+				end := start + syncFetchBatchSize
+				if end > len(idsToFetch) {
+					end = len(idsToFetch)
+				}
+				batchCount++
+				rawEntries, batchRetryCount, err := fetchSyncBatch(cmd.Context(), drv, idsToFetch[start:end])
+				retryCount += batchRetryCount
 				if err != nil {
-					return err
+					recordPolicyResult(request, permit, err)
+					return fmt.Errorf("fetch batch %d: %w", batchCount, err)
 				}
-				for _, bm := range bulk {
-					rawEntries = append(rawEntries, rawEntry{id: bm.ID, raw: bm.Raw, err: bm.Err})
+
+				toIndex := make([]mailindex.IndexedMessage, 0, len(rawEntries))
+				for _, entry := range rawEntries {
+					if entry.err != nil {
+						fmt.Fprintf(cmd.ErrOrStderr(), "warn: fetch %s: %v\n", entry.id, entry.err)
+						errorCount++
+						continue
+					}
+					fetchedCount++
+
+					msg, err := parser.Parse(entry.raw)
+					if err != nil {
+						fmt.Fprintf(cmd.ErrOrStderr(), "warn: parse %s: %v\n", entry.id, err)
+						errorCount++
+						continue
+					}
+					msg.Account = selectedAccount.Name
+					msg.QualifiedID = schema.QualifyID(selectedAccount.Name, entry.id)
+					msg.Trust = schema.UntrustedEmail()
+					toIndex = append(toIndex, mailindex.IndexedMessage{
+						Account: selectedAccount.Name,
+						Mailbox: queryMailbox,
+						ID:      entry.id,
+						Message: *msg,
+					})
+					if refresh {
+						refreshedCount++
+					}
 				}
-			} else {
-				for _, id := range idsToFetch {
-					raw, err := drv.FetchRaw(cmd.Context(), id)
-					rawEntries = append(rawEntries, rawEntry{id: id, raw: raw, err: err})
+
+				if err := store.BulkUpsert(toIndex); err != nil {
+					recordPolicyResult(request, permit, err)
+					return fmt.Errorf("bulk upsert batch %d: %w", batchCount, err)
 				}
+				indexedCount += len(toIndex)
 			}
 
-			// Parse all fetched messages; collect into a batch for BulkUpsert.
-			toIndex := make([]mailindex.IndexedMessage, 0, len(rawEntries))
-			for _, entry := range rawEntries {
-				if entry.err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "warn: fetch %s: %v\n", entry.id, entry.err)
-					errorCount++
-					continue
-				}
-				fetchedCount++
-
-				msg, err := parser.Parse(entry.raw)
-				if err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "warn: parse %s: %v\n", entry.id, err)
-					errorCount++
-					continue
-				}
-				msg.Account = selectedAccount.Name
-				msg.QualifiedID = schema.QualifyID(selectedAccount.Name, entry.id)
-				msg.Trust = schema.UntrustedEmail()
-				toIndex = append(toIndex, mailindex.IndexedMessage{
-					Account: selectedAccount.Name,
-					Mailbox: queryMailbox,
-					ID:      entry.id,
-					Message: *msg,
-				})
-				if refresh {
-					refreshedCount++
-				}
+			status := "complete"
+			if errorCount > 0 {
+				status = "partial"
 			}
-
-			// Single transaction for the entire batch — much faster than per-message commits.
-			if err := store.BulkUpsert(toIndex); err != nil {
-				recordPolicyResult(request, permit, err)
-				return fmt.Errorf("bulk upsert: %w", err)
-			}
-			indexedCount = len(toIndex)
-
-			err = writeSyncResult(cmd.OutOrStdout(), syncResult{
+			result := syncResult{
+				Status:         status,
 				Account:        selectedAccount.Name,
 				Mailbox:        queryMailbox,
 				ListedCount:    listedCount,
@@ -187,11 +188,22 @@ func newSyncCmd() *cobra.Command {
 				IndexedCount:   indexedCount,
 				SkippedCount:   skippedCount,
 				RefreshedCount: refreshedCount,
+				BatchCount:     batchCount,
+				RetryCount:     retryCount,
 				ErrorCount:     errorCount,
 				IndexPath:      store.Path(),
-			}, format)
-			recordPolicyResult(request, permit, err)
-			return err
+			}
+			if err := writeSyncResult(cmd.OutOrStdout(), result, format); err != nil {
+				recordPolicyResult(request, permit, err)
+				return err
+			}
+			if errorCount > 0 {
+				err := fmt.Errorf("sync incomplete: %d message(s) could not be indexed", errorCount)
+				recordPolicyResult(request, permit, err)
+				return err
+			}
+			recordPolicyResult(request, permit, nil)
+			return nil
 		},
 	}
 
@@ -299,6 +311,7 @@ func writeSyncResult(out io.Writer, result syncResult, format string) error {
 		table := tablewriter.NewWriter(out)
 		table.SetHeader([]string{"Field", "Value"})
 		table.AppendBulk([][]string{
+			{"Status", result.Status},
 			{"Account", result.Account},
 			{"Mailbox", result.Mailbox},
 			{"ListedCount", fmt.Sprintf("%d", result.ListedCount)},
@@ -306,6 +319,9 @@ func writeSyncResult(out io.Writer, result syncResult, format string) error {
 			{"IndexedCount", fmt.Sprintf("%d", result.IndexedCount)},
 			{"SkippedCount", fmt.Sprintf("%d", result.SkippedCount)},
 			{"RefreshedCount", fmt.Sprintf("%d", result.RefreshedCount)},
+			{"BatchCount", fmt.Sprintf("%d", result.BatchCount)},
+			{"RetryCount", fmt.Sprintf("%d", result.RetryCount)},
+			{"ErrorCount", fmt.Sprintf("%d", result.ErrorCount)},
 			{"IndexPath", result.IndexPath},
 		})
 		table.Render()

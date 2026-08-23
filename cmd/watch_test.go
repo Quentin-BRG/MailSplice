@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,19 @@ func (p *pollableDriver) SendRaw(_ context.Context, _ []byte) error { return nil
 type watcherDriver struct {
 	pollableDriver
 	events []driver.WatchEvent
+}
+
+type flakyWatchFetchDriver struct {
+	watcherDriver
+	fetchCalls int
+}
+
+func (d *flakyWatchFetchDriver) FetchRaw(ctx context.Context, id string) ([]byte, error) {
+	d.fetchCalls++
+	if d.fetchCalls == 1 {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return d.pollableDriver.FetchRaw(ctx, id)
 }
 
 func (w *watcherDriver) Watch(_ context.Context, _ string) (<-chan driver.WatchEvent, error) {
@@ -164,6 +178,47 @@ func TestWatchCommandEmitsNewMessageViaWatcher(t *testing.T) {
 	}
 }
 
+func TestWatchCommandRetriesTransientMessageFetch(t *testing.T) {
+	cfgPath := writeWatchConfig(t)
+	msgID := "<watch-retry@example.com>"
+	drv := &flakyWatchFetchDriver{watcherDriver: watcherDriver{
+		events: []driver.WatchEvent{{NewIDs: []string{msgID}}},
+	}}
+	restoreLoad := loadConfigFunc
+	restoreDriver := driverFactoryFunc
+	loadConfigFunc = config.Load
+	driverFactoryFunc = func(_ config.AccountConfig) (driver.Driver, error) { return drv, nil }
+	disableSyncRetryDelay(t)
+	t.Cleanup(func() {
+		loadConfigFunc = restoreLoad
+		driverFactoryFunc = restoreDriver
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rootCmd := NewRootCmd()
+	rootCmd.SetArgs([]string{"watch", "--config", cfgPath, "--mailbox", "INBOX"})
+	var buf bytes.Buffer
+	rootCmd.SetOut(&buf)
+	if err := rootCmd.ExecuteContext(ctx); err != nil {
+		t.Fatalf("expected watch command to recover: %v", err)
+	}
+	if drv.fetchCalls != 2 {
+		t.Fatalf("expected one targeted fetch retry, got %d calls", drv.fetchCalls)
+	}
+
+	found := false
+	for _, line := range nonEmptyLines(buf.String()) {
+		var event watchOutputEvent
+		if json.Unmarshal([]byte(line), &event) == nil && event.Event == "new_message" && event.ID == msgID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected recovered message event, got %s", buf.String())
+	}
+}
+
 func TestPollWatchDetectsNewMessages(t *testing.T) {
 	msgID := "<poll-test@example.com>"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -184,6 +239,30 @@ func TestPollWatchDetectsNewMessages(t *testing.T) {
 			if msg.id == msgID {
 				return // success
 			}
+		}
+	}
+}
+
+func TestPollWatchRetriesMessageAfterFailedAcknowledgement(t *testing.T) {
+	msgID := "<poll-retry@example.com>"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	drv := &capturePollDriver{
+		laterItems: []schema.MessageMetaSummary{{ID: msgID, Subject: "Poll retry"}},
+	}
+	out := make(chan watchMsg, 32)
+	go pollWatch(ctx, drv, "INBOX", 25*time.Millisecond, "", nil, "", out)
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("expected polling attempt %d for %q", attempt, msgID)
+		case msg := <-out:
+			if msg.id != msgID || msg.ack == nil {
+				t.Fatalf("expected acknowledged polling message %q, got %+v", msgID, msg)
+			}
+			msg.ack <- attempt == 2
 		}
 	}
 }
@@ -209,6 +288,25 @@ func (c *capturePollDriver) FetchRaw(_ context.Context, id string) ([]byte, erro
 
 func (c *capturePollDriver) SendRaw(_ context.Context, _ []byte) error { return nil }
 
+type flakySeedPollDriver struct {
+	calls int
+	item  schema.MessageMetaSummary
+}
+
+func (d *flakySeedPollDriver) List(_ context.Context, _ schema.SearchQuery) ([]schema.MessageMetaSummary, error) {
+	d.calls++
+	if d.calls <= syncFetchMaxAttempts {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return []schema.MessageMetaSummary{d.item}, nil
+}
+
+func (d *flakySeedPollDriver) FetchRaw(_ context.Context, id string) ([]byte, error) {
+	return []byte("Message-ID: " + id + "\r\n\r\nBody"), nil
+}
+
+func (d *flakySeedPollDriver) SendRaw(_ context.Context, _ []byte) error { return nil }
+
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 func nonEmptyLines(s string) []string {
@@ -219,6 +317,42 @@ func nonEmptyLines(s string) []string {
 		}
 	}
 	return out
+}
+
+func TestPollWatchRetriesFailedSeedWithoutEmittingExistingMail(t *testing.T) {
+	oldID := "<existing-before-watch@example.com>"
+	drv := &flakySeedPollDriver{item: schema.MessageMetaSummary{ID: oldID}}
+	disableSyncRetryDelay(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out := make(chan watchMsg, 32)
+	go pollWatch(ctx, drv, "INBOX", 25*time.Millisecond, "", nil, "", out)
+
+	select {
+	case <-ctx.Done():
+		t.Fatal("expected failed seed diagnostic")
+	case msg := <-out:
+		if msg.err == nil || !strings.Contains(msg.err.Error(), "watch seed") {
+			t.Fatalf("expected seed error, got %+v", msg)
+		}
+	}
+
+	deadline := time.After(200 * time.Millisecond)
+	for {
+		select {
+		case <-deadline:
+			if drv.calls <= syncFetchMaxAttempts {
+				t.Fatalf("expected seed to be retried, got %d list calls", drv.calls)
+			}
+			return
+		case msg := <-out:
+			if msg.id == oldID {
+				t.Fatalf("existing message was emitted as new after seed recovery")
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out while verifying recovered seed")
+		}
+	}
 }
 
 func TestPollWatchRestoresSeenStateFromSQLite(t *testing.T) {

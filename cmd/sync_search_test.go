@@ -2,10 +2,15 @@ package cmd
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/Quentin-BRG/MailSplice/internal/config"
 	mailindex "github.com/Quentin-BRG/MailSplice/internal/index"
+	"github.com/Quentin-BRG/MailSplice/pkg/driver"
 	"github.com/Quentin-BRG/MailSplice/pkg/schema"
 )
 
@@ -161,6 +166,286 @@ func TestSyncCommandRejectsNegativeLimit(t *testing.T) {
 	if !strings.Contains(err.Error(), "limit must be >= 0") {
 		t.Fatalf("expected negative limit error, got %v", err)
 	}
+}
+
+func TestSyncRetriesOnlyInterruptedMessagesAndCheckpointsBatches(t *testing.T) {
+	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
+	indexPath := writeTempFile(t, "index.db", "")
+	drv := newFlakyBulkSyncDriver(30)
+	drv.fetchBulk = func(call int, ids []string) ([]driver.BulkMessage, error) {
+		results := make([]driver.BulkMessage, 0, len(ids))
+		for i, id := range ids {
+			if call == 1 && i >= 9 {
+				results = append(results, driver.BulkMessage{ID: id, Err: io.ErrUnexpectedEOF})
+				continue
+			}
+			results = append(results, driver.BulkMessage{ID: id, Raw: syncTestRaw(id)})
+		}
+		return results, nil
+	}
+	restoreSyncTestDriver(t, drv)
+	disableSyncRetryDelay(t)
+
+	root := NewRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"sync", "--config", configPath, "--index", indexPath, "--limit", "0"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("expected interrupted sync to recover: %v", err)
+	}
+
+	if got := len(drv.bulkCalls); got != 3 {
+		t.Fatalf("expected two batches and one targeted retry, got %d calls", got)
+	}
+	if len(drv.bulkCalls[0]) != 25 || len(drv.bulkCalls[1]) != 16 || len(drv.bulkCalls[2]) != 5 {
+		t.Fatalf("expected retry to contain only unfinished IDs, got call sizes %d, %d, %d", len(drv.bulkCalls[0]), len(drv.bulkCalls[1]), len(drv.bulkCalls[2]))
+	}
+	for _, expected := range []string{`"indexed_count": 30`, `"error_count"`, `"batch_count": 2`, `"retry_count": 1`} {
+		if expected == `"error_count"` {
+			if strings.Contains(out.String(), expected) {
+				t.Fatalf("expected recovered errors not to remain in the result, got %s", out.String())
+			}
+			continue
+		}
+		if !strings.Contains(out.String(), expected) {
+			t.Fatalf("expected sync output to contain %s, got %s", expected, out.String())
+		}
+	}
+}
+
+func TestSyncKeepsCompletedBatchWhenLaterBatchFails(t *testing.T) {
+	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
+	indexPath := writeTempFile(t, "index.db", "")
+	drv := newFlakyBulkSyncDriver(30)
+	drv.fetchBulk = func(call int, ids []string) ([]driver.BulkMessage, error) {
+		if call == 2 {
+			return nil, driver.ErrAuthFailed
+		}
+		results := make([]driver.BulkMessage, 0, len(ids))
+		for _, id := range ids {
+			results = append(results, driver.BulkMessage{ID: id, Raw: syncTestRaw(id)})
+		}
+		return results, nil
+	}
+	restoreSyncTestDriver(t, drv)
+	disableSyncRetryDelay(t)
+
+	root := NewRootCmd()
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs([]string{"sync", "--config", configPath, "--index", indexPath, "--limit", "0"})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "fetch batch 2") {
+		t.Fatalf("expected the second batch to fail, got %v", err)
+	}
+
+	store := mailindex.NewFileStore(indexPath)
+	defer store.Close()
+	ids := make([]string, 0, len(drv.items))
+	for _, item := range drv.items {
+		ids = append(ids, item.ID)
+	}
+	existing, err := store.BulkHas("demo", ids)
+	if err != nil {
+		t.Fatalf("expected checkpoint lookup to succeed: %v", err)
+	}
+	for i, id := range ids {
+		if i < 25 && !existing[id] {
+			t.Fatalf("expected completed first batch message %s to remain indexed", id)
+		}
+		if i >= 25 && existing[id] {
+			t.Fatalf("expected failed second batch message %s not to be indexed", id)
+		}
+	}
+}
+
+func TestSyncStopsAfterPersistentlyFailedTransportBatch(t *testing.T) {
+	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
+	indexPath := writeTempFile(t, "index.db", "")
+	drv := newFlakyBulkSyncDriver(60)
+	drv.fetchBulk = func(_ int, ids []string) ([]driver.BulkMessage, error) {
+		results := make([]driver.BulkMessage, 0, len(ids))
+		for _, id := range ids {
+			results = append(results, driver.BulkMessage{ID: id, Err: io.ErrUnexpectedEOF})
+		}
+		return results, nil
+	}
+	restoreSyncTestDriver(t, drv)
+	disableSyncRetryDelay(t)
+
+	root := NewRootCmd()
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs([]string{"sync", "--config", configPath, "--index", indexPath, "--limit", "0"})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "all 25 message fetches failed") {
+		t.Fatalf("expected persistent transport failure to stop the sync, got %v", err)
+	}
+	if len(drv.bulkCalls) != syncFetchMaxAttempts {
+		t.Fatalf("expected retries to remain bounded to %d calls, got %d", syncFetchMaxAttempts, len(drv.bulkCalls))
+	}
+}
+
+func TestSyncReturnsFailureAndPartialStatusWhenSomeMessagesRemainUnavailable(t *testing.T) {
+	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
+	indexPath := writeTempFile(t, "index.db", "")
+	drv := newFlakyBulkSyncDriver(25)
+	drv.fetchBulk = func(_ int, ids []string) ([]driver.BulkMessage, error) {
+		results := make([]driver.BulkMessage, 0, len(ids))
+		for _, id := range ids {
+			if id == drv.items[0].ID {
+				results = append(results, driver.BulkMessage{ID: id, Raw: syncTestRaw(id)})
+			} else {
+				results = append(results, driver.BulkMessage{ID: id, Err: io.ErrUnexpectedEOF})
+			}
+		}
+		return results, nil
+	}
+	restoreSyncTestDriver(t, drv)
+	disableSyncRetryDelay(t)
+
+	root := NewRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"sync", "--config", configPath, "--index", indexPath, "--limit", "0"})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "sync incomplete: 24 message(s)") {
+		t.Fatalf("expected partial sync to return a failure, got %v", err)
+	}
+	for _, expected := range []string{`"status": "partial"`, `"indexed_count": 1`, `"error_count": 24`} {
+		if !strings.Contains(out.String(), expected) {
+			t.Fatalf("expected partial result to contain %s, got %s", expected, out.String())
+		}
+	}
+	if len(drv.bulkCalls) != syncFetchMaxAttempts {
+		t.Fatalf("expected two targeted retries after the partial first attempt, got %d calls", len(drv.bulkCalls))
+	}
+}
+
+func TestSyncRetriesTransientListFailure(t *testing.T) {
+	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
+	indexPath := writeTempFile(t, "index.db", "")
+	drv := newFlakyBulkSyncDriver(1)
+	drv.listFailures = 1
+	restoreSyncTestDriver(t, drv)
+	disableSyncRetryDelay(t)
+
+	root := NewRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"sync", "--config", configPath, "--index", indexPath, "--limit", "0"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("expected transient list failure to recover: %v", err)
+	}
+	if drv.listCalls != 2 {
+		t.Fatalf("expected list to be retried once, got %d calls", drv.listCalls)
+	}
+	if !strings.Contains(out.String(), `"retry_count": 1`) {
+		t.Fatalf("expected list retry to be reported, got %s", out.String())
+	}
+}
+
+func TestSyncUsesRequestedMailbox(t *testing.T) {
+	configPath := writeTempFile(t, "config.yaml", "current_account: demo\naccounts:\n  - name: demo\n    driver: stub\n")
+	indexPath := writeTempFile(t, "index.db", "")
+	drv := newFlakyBulkSyncDriver(1)
+
+	restore := driverFactoryFunc
+	var configuredMailbox string
+	driverFactoryFunc = func(account config.AccountConfig) (driver.Driver, error) {
+		configuredMailbox = account.Mailbox
+		return drv, nil
+	}
+	t.Cleanup(func() { driverFactoryFunc = restore })
+
+	root := NewRootCmd()
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs([]string{"sync", "--config", configPath, "--index", indexPath, "--mailbox", "Archive", "--limit", "0"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("expected UID-backed sync to succeed: %v", err)
+	}
+	if configuredMailbox != "Archive" {
+		t.Fatalf("expected driver to target requested mailbox, got %q", configuredMailbox)
+	}
+	if len(drv.bulkCalls) != 1 || len(drv.bulkCalls[0]) != 1 || drv.bulkCalls[0][0] != drv.items[0].ID {
+		t.Fatalf("expected body fetch to retain the public message ID, got %v", drv.bulkCalls)
+	}
+
+	store := mailindex.NewFileStore(indexPath)
+	defer store.Close()
+	existing, err := store.BulkHas("demo", []string{drv.items[0].ID})
+	if err != nil {
+		t.Fatalf("expected index lookup to succeed: %v", err)
+	}
+	if !existing[drv.items[0].ID] {
+		t.Fatalf("expected public message ID to remain the index key: %v", existing)
+	}
+}
+
+type flakyBulkSyncDriver struct {
+	items        []schema.MessageMetaSummary
+	listCalls    int
+	listFailures int
+	bulkCalls    [][]string
+	fetchBulk    func(call int, ids []string) ([]driver.BulkMessage, error)
+}
+
+func newFlakyBulkSyncDriver(count int) *flakyBulkSyncDriver {
+	items := make([]schema.MessageMetaSummary, 0, count)
+	for i := 0; i < count; i++ {
+		items = append(items, schema.MessageMetaSummary{ID: fmt.Sprintf("sync-%03d@example.com", i)})
+	}
+	return &flakyBulkSyncDriver{items: items}
+}
+
+func (d *flakyBulkSyncDriver) List(context.Context, schema.SearchQuery) ([]schema.MessageMetaSummary, error) {
+	d.listCalls++
+	if d.listCalls <= d.listFailures {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return append([]schema.MessageMetaSummary(nil), d.items...), nil
+}
+
+func (d *flakyBulkSyncDriver) FetchRaw(context.Context, string) ([]byte, error) {
+	return nil, fmt.Errorf("unexpected non-bulk fetch")
+}
+
+func (d *flakyBulkSyncDriver) FetchRawBulk(_ context.Context, ids []string) ([]driver.BulkMessage, error) {
+	d.bulkCalls = append(d.bulkCalls, append([]string(nil), ids...))
+	if d.fetchBulk != nil {
+		return d.fetchBulk(len(d.bulkCalls), ids)
+	}
+	results := make([]driver.BulkMessage, 0, len(ids))
+	for _, id := range ids {
+		results = append(results, driver.BulkMessage{ID: id, Raw: syncTestRaw(id)})
+	}
+	return results, nil
+}
+
+func (d *flakyBulkSyncDriver) SendRaw(context.Context, []byte) error {
+	return nil
+}
+
+func restoreSyncTestDriver(t *testing.T, drv driver.Driver) {
+	t.Helper()
+	restore := driverFactoryFunc
+	driverFactoryFunc = func(config.AccountConfig) (driver.Driver, error) { return drv, nil }
+	t.Cleanup(func() { driverFactoryFunc = restore })
+}
+
+func disableSyncRetryDelay(t *testing.T) {
+	t.Helper()
+	restore := syncRetryBaseDelay
+	syncRetryBaseDelay = 0
+	t.Cleanup(func() { syncRetryBaseDelay = restore })
+}
+
+func syncTestRaw(id string) []byte {
+	return []byte(fmt.Sprintf("From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: Sync %s\r\nMessage-ID: <%s>\r\nDate: Thu, 27 Mar 2026 10:00:00 +0000\r\n\r\nBody for %s", id, id, id))
 }
 
 func TestSearchCommandSupportsFullResults(t *testing.T) {

@@ -253,6 +253,14 @@ mailsplice threads project
 account you want in the unified `inbox`; all subsequent local searches can span
 every indexed account without opening a network connection.
 
+Large synchronizations are processed in small, durable batches. MailSplice
+retries transient listing and body-fetch failures on a fresh connection, only
+re-fetches unfinished messages, and checkpoints every completed batch. The JSON
+result exposes `batch_count` and `retry_count`; `error_count` appears when
+individual failures remain. In that case `status` is `partial` and the command
+returns a non-zero exit code. A recovered transport interruption does not
+require the calling agent to orchestrate a second command.
+
 Every remote or indexed message exposes both its provider ID and a stable
 account-qualified ID:
 

@@ -38,6 +38,13 @@ type watchMsg struct {
 	mailbox string
 	id      string
 	err     error
+	ack     chan bool
+}
+
+func acknowledgeWatchMessage(msg watchMsg, success bool) {
+	if msg.ack != nil {
+		msg.ack <- success
+	}
 }
 
 func newWatchCmd() *cobra.Command {
@@ -72,15 +79,10 @@ Pipe the output to any AI agent or script:
   mailsplice watch --account work | go run ./examples/go/watch_reply_agent`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Graceful shutdown on Ctrl+C / SIGTERM.
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 
 			selectedAccount, err := resolveSelectedAccount(configPath, account, "")
-			if err != nil {
-				return err
-			}
-
-			drv, err := driverFactoryFunc(selectedAccount)
 			if err != nil {
 				return err
 			}
@@ -91,6 +93,17 @@ Pipe the output to any AI agent or script:
 					mb = "INBOX"
 				}
 				mailboxes = []string{mb}
+			}
+
+			mailboxDrivers := make(map[string]driver.Driver, len(mailboxes))
+			for _, mb := range mailboxes {
+				mailboxAccount := selectedAccount
+				mailboxAccount.Mailbox = mb
+				mailboxDriver, err := driverFactoryFunc(mailboxAccount)
+				if err != nil {
+					return err
+				}
+				mailboxDrivers[mb] = mailboxDriver
 			}
 
 			var store *mailindex.Store
@@ -114,7 +127,7 @@ Pipe the output to any AI agent or script:
 				wg.Add(1)
 				go func(mailbox string) {
 					defer wg.Done()
-					watchMailbox(ctx, drv, mailbox, pollInterval, since, store, selectedAccount.Name, combined)
+					watchMailbox(ctx, mailboxDrivers[mailbox], mailbox, pollInterval, since, store, selectedAccount.Name, combined)
 				}(mb)
 			}
 			go func() {
@@ -176,8 +189,9 @@ Pipe the output to any AI agent or script:
 						continue
 					}
 
-					raw, err := drv.FetchRaw(ctx, msg.id)
+					raw, _, err := fetchRawWithRetry(ctx, mailboxDrivers[msg.mailbox], msg.id)
 					if err != nil {
+						acknowledgeWatchMessage(msg, false)
 						_ = enc.Encode(watchOutputEvent{
 							Event:   "error",
 							Account: selectedAccount.Name,
@@ -191,6 +205,7 @@ Pipe the output to any AI agent or script:
 
 					parsed, err := parser.Parse(raw)
 					if err != nil {
+						acknowledgeWatchMessage(msg, false)
 						_ = enc.Encode(watchOutputEvent{
 							Event:   "error",
 							Account: selectedAccount.Name,
@@ -206,14 +221,34 @@ Pipe the output to any AI agent or script:
 					parsed.Trust = schema.UntrustedEmail()
 
 					if store != nil {
-						_ = store.Upsert(mailindex.IndexedMessage{
+						if err := store.Upsert(mailindex.IndexedMessage{
 							Account: selectedAccount.Name,
 							Mailbox: msg.mailbox,
 							ID:      msg.id,
 							Message: *parsed,
-						})
+						}); err != nil {
+							acknowledgeWatchMessage(msg, false)
+							_ = enc.Encode(watchOutputEvent{
+								Event:   "error",
+								Account: selectedAccount.Name,
+								Mailbox: msg.mailbox,
+								ID:      msg.id,
+								Error:   fmt.Sprintf("index: %v", err),
+								TS:      ts,
+							})
+							continue
+						}
 						// Mark as seen so restarts don't re-emit this message.
-						_ = store.WatchMarkSeen(selectedAccount.Name, msg.mailbox, []string{msg.id})
+						if err := store.WatchMarkSeen(selectedAccount.Name, msg.mailbox, []string{msg.id}); err != nil {
+							_ = enc.Encode(watchOutputEvent{
+								Event:   "error",
+								Account: selectedAccount.Name,
+								Mailbox: msg.mailbox,
+								ID:      msg.id,
+								Error:   fmt.Sprintf("watch state: %v", err),
+								TS:      ts,
+							})
+						}
 					} else if autoSync {
 						// autoSync without store: skip (store required check above handles this)
 					}
@@ -228,6 +263,7 @@ Pipe the output to any AI agent or script:
 						Message:     parsed,
 						TS:          ts,
 					})
+					acknowledgeWatchMessage(msg, true)
 				}
 			}
 		},
@@ -278,8 +314,8 @@ func watchMailbox(ctx context.Context, drv driver.Driver, mailbox string, poll t
 // pollWatch emits IDs of messages that weren't present in the previous poll.
 // since, if set to a valid RFC3339 string, suppresses events for messages
 // whose Date header predates it — preventing an old-mail flood on startup.
-// When store is non-nil, the seen set is loaded from and persisted to SQLite
-// so it survives process restarts.
+// When store is non-nil, the seen set is restored from SQLite. Successfully
+// handled messages are persisted by the command after fetch and indexing.
 func pollWatch(ctx context.Context, drv driver.Driver, mailbox string, interval time.Duration, since string, store *mailindex.Store, account string, out chan<- watchMsg) {
 	// Restore seen set from SQLite if available; otherwise start empty.
 	var seen map[string]bool
@@ -293,6 +329,9 @@ func pollWatch(ctx context.Context, drv driver.Driver, mailbox string, interval 
 		seen = map[string]bool{}
 	}
 	sinceTime, _ := time.Parse(time.RFC3339, since)
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
 
 	doCheck := func() {
 		items, err := drv.List(ctx, schema.SearchQuery{Mailbox: mailbox, Limit: 50, Since: since})
@@ -304,6 +343,7 @@ func pollWatch(ctx context.Context, drv driver.Driver, mailbox string, interval 
 			return
 		}
 		var newIDs []string
+		queued := make(map[string]bool)
 		for _, item := range items {
 			// Client-side date guard when driver doesn't filter.
 			if !sinceTime.IsZero() {
@@ -311,43 +351,68 @@ func pollWatch(ctx context.Context, drv driver.Driver, mailbox string, interval 
 					continue
 				}
 			}
-			if !seen[item.ID] {
-				seen[item.ID] = true
+			if !seen[item.ID] && !queued[item.ID] {
+				queued[item.ID] = true
 				newIDs = append(newIDs, item.ID)
 			}
 		}
-		// Persist newly seen IDs before emitting events.
-		if store != nil && len(newIDs) > 0 {
-			_ = store.WatchMarkSeen(account, mailbox, newIDs)
-		}
 		for _, id := range newIDs {
+			ack := make(chan bool, 1)
 			select {
-			case out <- watchMsg{mailbox: mailbox, id: id}:
+			case out <- watchMsg{mailbox: mailbox, id: id, ack: ack}:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case success := <-ack:
+				if success {
+					seen[id] = true
+				}
 			case <-ctx.Done():
 				return
 			}
 		}
 	}
 
-	// On first startup: seed seen from the live mailbox AND from persisted state
-	// (already loaded above). Only seed live IDs if seen is empty (fresh start).
+	// On first startup, seed from the live mailbox before polling for changes.
+	// A failed seed is retried instead of treating existing mail as new.
 	if len(seen) == 0 {
-		seedItems, _ := drv.List(ctx, schema.SearchQuery{Mailbox: mailbox, Limit: 50})
-		var seedIDs []string
-		for _, item := range seedItems {
-			if !seen[item.ID] {
-				seen[item.ID] = true
-				seedIDs = append(seedIDs, item.ID)
+		for {
+			seedItems, _, err := listForSync(ctx, drv, schema.SearchQuery{Mailbox: mailbox, Limit: 50})
+			if err == nil {
+				var seedIDs []string
+				for _, item := range seedItems {
+					if !seen[item.ID] {
+						seen[item.ID] = true
+						seedIDs = append(seedIDs, item.ID)
+					}
+				}
+				if store != nil && len(seedIDs) > 0 {
+					if err := store.WatchMarkSeen(account, mailbox, seedIDs); err != nil {
+						select {
+						case out <- watchMsg{mailbox: mailbox, err: fmt.Errorf("watch seed state: %w", err)}:
+						case <-ctx.Done():
+							return
+						}
+					}
+				}
+				break
 			}
-		}
-		if store != nil && len(seedIDs) > 0 {
-			_ = store.WatchMarkSeen(account, mailbox, seedIDs)
+			select {
+			case out <- watchMsg{mailbox: mailbox, err: fmt.Errorf("watch seed: %w", err)}:
+			case <-ctx.Done():
+				return
+			}
+			timer := time.NewTimer(interval)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			}
 		}
 	}
 
-	if interval <= 0 {
-		interval = 30 * time.Second
-	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
