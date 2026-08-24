@@ -39,6 +39,7 @@ unified local index, and guard every write with an explicit policy.`,
 	cmd.AddCommand(newParseCmd())
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newGetCmd())
+	cmd.AddCommand(newAttachmentCmd())
 	cmd.AddCommand(newSyncCmd())
 	cmd.AddCommand(newInboxCmd())
 	cmd.AddCommand(newSearchCmd())

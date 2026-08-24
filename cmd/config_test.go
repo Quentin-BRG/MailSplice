@@ -405,6 +405,9 @@ accounts:
 	if !got.Capabilities.List || !got.Capabilities.FetchRaw || !got.Capabilities.Watch || !got.Capabilities.Send {
 		t.Fatalf("expected imap account to support list, fetch, watch, send: %+v", got.Capabilities)
 	}
+	if !got.Capabilities.AttachmentsList || !got.Capabilities.AttachmentsSave {
+		t.Fatalf("expected imap account to support attachment list/save: %+v", got.Capabilities)
+	}
 	if !got.Capabilities.Delete || !got.Capabilities.Move || !got.Capabilities.MarkRead {
 		t.Fatalf("expected imap account to support mailbox mutations: %+v", got.Capabilities)
 	}
@@ -443,6 +446,9 @@ accounts:
 	}
 	if !got.Capabilities.List || !got.Capabilities.FetchRaw || !got.Capabilities.LocalIndex {
 		t.Fatalf("expected dir account to support read and local index capabilities: %+v", got.Capabilities)
+	}
+	if !got.Capabilities.AttachmentsList || !got.Capabilities.AttachmentsSave {
+		t.Fatalf("expected dir account to support attachment list/save: %+v", got.Capabilities)
 	}
 	if got.Capabilities.Send || got.Capabilities.Watch {
 		t.Fatalf("expected dir account to omit send and watch capabilities: %+v", got.Capabilities)
@@ -483,7 +489,7 @@ accounts:
 	if got.Configuration.InboundConfigured {
 		t.Fatalf("expected incomplete imap account to report inbound_configured=false: %+v", got.Configuration)
 	}
-	if got.Capabilities.List || got.Capabilities.FetchRaw || got.Capabilities.Watch || got.Capabilities.Delete {
+	if got.Capabilities.List || got.Capabilities.FetchRaw || got.Capabilities.AttachmentsList || got.Capabilities.AttachmentsSave || got.Capabilities.Watch || got.Capabilities.Delete {
 		t.Fatalf("expected incomplete imap inbound config to disable read and mutation capabilities: %+v", got.Capabilities)
 	}
 }

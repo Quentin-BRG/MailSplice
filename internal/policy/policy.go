@@ -24,6 +24,8 @@ const (
 )
 
 const (
+	CurrentVersion = 2
+
 	ActionList            Action = "list"
 	ActionGet             Action = "get"
 	ActionSync            Action = "sync"
@@ -41,14 +43,24 @@ const (
 	ActionSend            Action = "send"
 	ActionReply           Action = "reply"
 	ActionForward         Action = "forward"
+	ActionAttachmentList  Action = "attachment_list"
+	ActionAttachmentSave  Action = "attachment_save"
+	ActionAttachmentWrite Action = "attachment_overwrite"
+	ActionMessageSave     Action = "message_save"
+	ActionMessageWrite    Action = "message_overwrite"
 )
 
-var actions = []Action{
+var legacyActions = []Action{
 	ActionList, ActionGet, ActionSync, ActionSearch, ActionThreads, ActionWatch,
 	ActionExport, ActionDraft, ActionMarkRead, ActionMarkUnread, ActionMove,
 	ActionArchive, ActionTrash, ActionDeletePermanent, ActionSend, ActionReply,
 	ActionForward,
 }
+
+var actions = append(append([]Action(nil), legacyActions...),
+	ActionAttachmentList, ActionAttachmentSave, ActionAttachmentWrite,
+	ActionMessageSave, ActionMessageWrite,
+)
 
 var actionSet = func() map[Action]bool {
 	result := make(map[Action]bool, len(actions))
@@ -76,7 +88,12 @@ func AgentSafe() Config {
 		defaults[action] = Allow
 	}
 	defaults[ActionDeletePermanent] = Deny
-	return Config{Version: 1, Profile: "agent-safe", Defaults: defaults, Accounts: map[string]map[Action]Decision{}}
+	defaults[ActionAttachmentList] = Allow
+	defaults[ActionAttachmentSave] = Allow
+	defaults[ActionAttachmentWrite] = Confirm
+	defaults[ActionMessageSave] = Allow
+	defaults[ActionMessageWrite] = Confirm
+	return Config{Version: CurrentVersion, Profile: "agent-safe", Defaults: defaults, Accounts: map[string]map[Action]Decision{}}
 }
 
 func Actions() []Action { return append([]Action(nil), actions...) }
@@ -100,8 +117,18 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode policy (fail-closed): %w", err)
 	}
-	if err := Validate(cfg); err != nil {
-		return Config{}, fmt.Errorf("invalid policy (fail-closed): %w", err)
+	switch cfg.Version {
+	case 1:
+		if err := validateForActions(cfg, 1, legacyActions); err != nil {
+			return Config{}, fmt.Errorf("invalid policy (fail-closed): %w", err)
+		}
+		cfg = migrateV1(cfg)
+	case CurrentVersion:
+		if err := Validate(cfg); err != nil {
+			return Config{}, fmt.Errorf("invalid policy (fail-closed): %w", err)
+		}
+	default:
+		return Config{}, fmt.Errorf("invalid policy (fail-closed): unsupported version %d", cfg.Version)
 	}
 	return cfg, nil
 }
@@ -128,34 +155,42 @@ func Save(path string, cfg Config) error {
 }
 
 func Validate(cfg Config) error {
-	if cfg.Version != 1 {
+	return validateForActions(cfg, CurrentVersion, actions)
+}
+
+func validateForActions(cfg Config, version int, required []Action) error {
+	if cfg.Version != version {
 		return fmt.Errorf("unsupported version %d", cfg.Version)
 	}
 	if len(cfg.Defaults) == 0 {
 		return errors.New("defaults are required")
 	}
-	for _, action := range actions {
+	for _, action := range required {
 		if _, ok := cfg.Defaults[action]; !ok {
 			return fmt.Errorf("defaults.%s is required", action)
 		}
 	}
-	if err := validateRules("defaults", cfg.Defaults); err != nil {
+	allowed := make(map[Action]bool, len(required))
+	for _, action := range required {
+		allowed[action] = true
+	}
+	if err := validateRules("defaults", cfg.Defaults, allowed); err != nil {
 		return err
 	}
 	for account, rules := range cfg.Accounts {
 		if strings.TrimSpace(account) == "" {
 			return errors.New("account policy name cannot be empty")
 		}
-		if err := validateRules("accounts."+account, rules); err != nil {
+		if err := validateRules("accounts."+account, rules, allowed); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateRules(prefix string, rules map[Action]Decision) error {
+func validateRules(prefix string, rules map[Action]Decision, allowed map[Action]bool) error {
 	for action, decision := range rules {
-		if !actionSet[action] {
+		if !allowed[action] {
 			return fmt.Errorf("%s contains unknown action %q", prefix, action)
 		}
 		if decision != Allow && decision != Confirm && decision != Deny {
@@ -163,6 +198,65 @@ func validateRules(prefix string, rules map[Action]Decision) error {
 		}
 	}
 	return nil
+}
+
+func migrateV1(cfg Config) Config {
+	legacy := cfg
+	cfg.Version = CurrentVersion
+	cfg.Defaults = cloneRules(cfg.Defaults)
+	addFileReadDefaults(cfg.Defaults,
+		legacy.Defaults[ActionGet], legacy.Defaults[ActionExport],
+	)
+
+	migratedAccounts := make(map[string]map[Action]Decision, len(cfg.Accounts))
+	for account, rules := range cfg.Accounts {
+		migrated := cloneRules(rules)
+		getDecision := legacyEffective(legacy, ActionGet, account)
+		exportDecision := legacyEffective(legacy, ActionExport, account)
+		addFileReadDefaults(migrated, getDecision, exportDecision)
+		migratedAccounts[account] = migrated
+	}
+	cfg.Accounts = migratedAccounts
+	return cfg
+}
+
+func addFileReadDefaults(rules map[Action]Decision, getDecision, exportDecision Decision) {
+	saveDecision := stricterDecision(getDecision, exportDecision)
+	rules[ActionAttachmentList] = getDecision
+	rules[ActionAttachmentSave] = saveDecision
+	rules[ActionAttachmentWrite] = stricterDecision(Confirm, saveDecision)
+	rules[ActionMessageSave] = saveDecision
+	rules[ActionMessageWrite] = stricterDecision(Confirm, saveDecision)
+}
+
+func legacyEffective(cfg Config, action Action, account string) Decision {
+	if rules, ok := cfg.Accounts[account]; ok {
+		if decision, ok := rules[action]; ok {
+			return decision
+		}
+	}
+	return cfg.Defaults[action]
+}
+
+func stricterDecision(values ...Decision) Decision {
+	result := Allow
+	for _, value := range values {
+		switch value {
+		case Deny:
+			return Deny
+		case Confirm:
+			result = Confirm
+		}
+	}
+	return result
+}
+
+func cloneRules(input map[Action]Decision) map[Action]Decision {
+	result := make(map[Action]Decision, len(input)+5)
+	for action, decision := range input {
+		result[action] = decision
+	}
+	return result
 }
 
 func Evaluate(cfg Config, action Action, account string) (Decision, error) {

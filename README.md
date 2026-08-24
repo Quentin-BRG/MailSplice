@@ -288,6 +288,42 @@ account-qualified ID:
 Agents should retain `qualified_id`: it prevents an ID from one mailbox being
 applied to another.
 
+### 4. Save attachments or the original message
+
+MailSplice lists every decoded MIME attachment, inline image and other embedded
+part with a stable `part_id`:
+
+```bash
+mailsplice attachment list 'mailsplice:<account>:<message>'
+mailsplice attachment save 'mailsplice:<account>:<message>' \
+  --part-id 2 --output ./downloads/ --mkdir
+```
+
+`attachment save` accepts a file path, a directory (the sanitized MIME filename
+is appended), or `--output -` for exact decoded bytes on stdout. The default
+100 MiB output limit can be changed with `--max-bytes`; `0` means unlimited.
+Existing files are never replaced implicitly: `--overwrite` is required and the
+separate `attachment_overwrite` policy action is checked. The save/overwrite
+action is a single composite authorization that also covers the message read, so
+one exact approval is sufficient even when an older policy required confirmation
+for reads. Pass an exact file path—not a directory—when using `--overwrite`.
+
+Remote images and cloud-hosted attachment links are reported as
+`downloadable: false`. MailSplice does not fetch them; only MIME data embedded in
+the message receives a `part_id` and can be saved.
+
+To preserve the complete original RFC 822 message, including all headers and
+MIME boundaries, export it as EML:
+
+```bash
+mailsplice get 'mailsplice:<account>:<message>' --format eml --output message.eml
+mailsplice get 'mailsplice:<account>:<message>' --format eml --output -
+```
+
+With no `--output`, EML also goes to stdout unchanged. File creation uses the
+`message_save` policy action; replacing an existing file additionally requires
+`--overwrite` and the `message_overwrite` action.
+
 ---
 
 ## Policy and human confirmation
@@ -299,7 +335,8 @@ The built-in `agent-safe` profile is active even before a policy file exists:
 
 | Actions | Default |
 | --- | --- |
-| list, get, sync, search, inbox, threads, watch, export, draft | `allow` |
+| list, get, sync, search, inbox, threads, watch, export, draft, attachment list/save, message save | `allow` |
+| attachment overwrite, message overwrite | `confirm` |
 | mark read/unread, move, archive, trash, send, reply, forward | `confirm` |
 | permanent delete | `deny` |
 
@@ -322,7 +359,9 @@ mailsplice policy edit --account personal --action send --decision confirm
 ```
 
 Policy files are strict and fail closed: unknown actions, unknown fields, missing
-defaults and invalid decisions stop the operation.
+defaults and invalid decisions stop the operation. Version 1 policies are
+migrated safely in memory for the new local-file actions; the original file is
+left untouched until the user explicitly edits or initializes policy version 2.
 
 ### Approval flow
 
@@ -375,7 +414,7 @@ hard security boundary is required.
 | Area | Commands |
 | --- | --- |
 | Setup | `account add/list/use`, `auth google`, `secrets set/status/delete`, `config doctor/test/capabilities` |
-| Read | `list`, `get`, `parse`, `watch` |
+| Read | `list`, `get`, `parse`, `watch`, `attachment list`, `attachment save`, `get --format eml` |
 | Local index | `sync`, `inbox`, `search`, `threads`, `thread`, `export` |
 | Analysis | `triage message`, `triage thread` |
 | Compose | `send --dry-run`, `reply --dry-run`, `send prepare`, `reply prepare` |

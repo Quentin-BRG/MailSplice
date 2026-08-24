@@ -1,10 +1,13 @@
 package policy
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestAgentSafeDefaults(t *testing.T) {
@@ -12,11 +15,74 @@ func TestAgentSafeDefaults(t *testing.T) {
 	for _, test := range []struct {
 		action Action
 		want   Decision
-	}{{ActionGet, Allow}, {ActionSend, Confirm}, {ActionDeletePermanent, Deny}} {
+	}{
+		{ActionGet, Allow}, {ActionSend, Confirm}, {ActionDeletePermanent, Deny},
+		{ActionAttachmentList, Allow}, {ActionAttachmentSave, Allow},
+		{ActionAttachmentWrite, Confirm}, {ActionMessageSave, Allow}, {ActionMessageWrite, Confirm},
+	} {
 		got, err := Evaluate(cfg, test.action, "work")
 		if err != nil || got != test.want {
 			t.Fatalf("Evaluate(%s) = %s, %v; want %s", test.action, got, err, test.want)
 		}
+	}
+}
+
+func TestLoadMigratesV1PolicyInMemoryWithoutRewritingFile(t *testing.T) {
+	legacyDefaults := make(map[Action]Decision, len(legacyActions))
+	for _, action := range legacyActions {
+		legacyDefaults[action] = Allow
+	}
+	legacyDefaults[ActionExport] = Confirm
+	legacy := Config{
+		Version:  1,
+		Profile:  "custom",
+		Defaults: legacyDefaults,
+		Accounts: map[string]map[Action]Decision{"restricted": {ActionGet: Deny}},
+	}
+	data, err := yaml.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if migrated.Version != CurrentVersion {
+		t.Fatalf("expected version %d, got %d", CurrentVersion, migrated.Version)
+	}
+	for _, test := range []struct {
+		action  Action
+		account string
+		want    Decision
+	}{
+		{ActionAttachmentList, "", Allow},
+		{ActionAttachmentSave, "", Confirm},
+		{ActionAttachmentWrite, "", Confirm},
+		{ActionMessageSave, "", Confirm},
+		{ActionMessageWrite, "", Confirm},
+		{ActionAttachmentList, "restricted", Deny},
+		{ActionAttachmentSave, "restricted", Deny},
+		{ActionMessageWrite, "restricted", Deny},
+	} {
+		got, evalErr := Evaluate(migrated, test.action, test.account)
+		if evalErr != nil || got != test.want {
+			t.Fatalf("Evaluate(%s, %q) = %s, %v; want %s", test.action, test.account, got, evalErr, test.want)
+		}
+	}
+	if err := Validate(migrated); err != nil {
+		t.Fatalf("migrated policy is invalid: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, data) {
+		t.Fatal("Load rewrote the user's version 1 policy")
 	}
 }
 
