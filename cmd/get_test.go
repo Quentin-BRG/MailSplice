@@ -93,6 +93,10 @@ func TestGetCommandExportsExactRawEMLToFile(t *testing.T) {
 	raw := []byte("From: sender@example.com\r\nSubject: Exact\r\n\r\nRaw body\r\n")
 	configPath := attachmentCommandFixture(t, raw)
 	destination := filepath.Join(t.TempDir(), "saved", "message.eml")
+	intent, err := prepareSaveIntent(destination, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := NewRootCmd()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -112,7 +116,7 @@ func TestGetCommandExportsExactRawEMLToFile(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !result.OK || !sameCleanPath(result.Path, destination) || result.SizeBytes != int64(len(raw)) {
+	if !result.OK || !sameCleanPath(result.Path, intent.Path) || result.SizeBytes != int64(len(raw)) {
 		t.Fatalf("unexpected receipt: %+v", result)
 	}
 }
