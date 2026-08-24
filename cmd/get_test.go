@@ -112,7 +112,7 @@ func TestGetCommandExportsExactRawEMLToFile(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !result.OK || result.Path != destination || result.SizeBytes != int64(len(raw)) {
+	if !result.OK || !sameCleanPath(result.Path, destination) || result.SizeBytes != int64(len(raw)) {
 		t.Fatalf("unexpected receipt: %+v", result)
 	}
 }
