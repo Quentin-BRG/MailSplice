@@ -61,3 +61,13 @@ type OperationResult struct {
 	Account     string            `json:"account,omitempty" yaml:"account,omitempty"`
 	Extra       map[string]string `json:"extra,omitempty" yaml:"extra,omitempty"`
 }
+
+// DraftReceipt identifies the exact MIME saved in the account's drafts folder.
+type DraftReceipt struct {
+	OK          bool   `json:"ok"`
+	Account     string `json:"account"`
+	Mailbox     string `json:"mailbox"`
+	MessageID   string `json:"message_id"`
+	QualifiedID string `json:"qualified_id"`
+	SHA256      string `json:"sha256"`
+}

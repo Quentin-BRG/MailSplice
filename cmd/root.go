@@ -46,6 +46,7 @@ unified local index, and guard every write with an explicit policy.`,
 	cmd.AddCommand(newThreadsCmd())
 	cmd.AddCommand(newThreadCmd())
 	cmd.AddCommand(newTriageCmd())
+	cmd.AddCommand(newDraftCmd())
 	cmd.AddCommand(newSendCmd())
 	cmd.AddCommand(newReplyCmd())
 	cmd.AddCommand(newForwardCmd())

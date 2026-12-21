@@ -92,3 +92,14 @@ executes or opens saved content.
 - OAuth browser authorization temporarily listens on `127.0.0.1` with a random
   OS-selected port. Mail operations never start a local server.
 - Release archives are checksummed but currently unsigned.
+
+## Remote drafts
+
+Policy version 3 separates local previews (`draft`), IMAP APPEND (`draft_save`)
+and submission of stored MIME (`draft_send`). Both remote operations default
+to confirmation. Apply account restrictions to each action. Migration preserves
+draft denials for saving and get/send denials for submission. A receipt identifies
+bytes, never a permission. Only use receipts from a trusted save whose content
+you reviewed. The send decision covers retrieval, SMTP and targeted cleanup of
+that same draft. No other folder is purged. There is no transaction spanning
+IMAP and SMTP, so concurrent submissions must be serialized by the caller.
