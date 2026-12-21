@@ -326,6 +326,30 @@ With no `--output`, EML also goes to stdout unchanged. File creation uses the
 
 ---
 
+### 5. Save a draft on the mail server
+
+`draft save` takes the same JSON as `send`. Review the policy decision first.
+With permission granted, save the successful JSON result as the receipt.
+
+```bash
+mailsplice draft save --account work draft.json > receipt.json
+# After reviewing this exact message, submit it separately.
+mailsplice draft send --account work receipt.json
+```
+
+Saving appends a new IMAP message with `\Draft` and `\Seen`. It never uses SMTP.
+Set `drafts_mailbox` on the account for a custom folder. Otherwise MailSplice
+uses the unique selectable `\Drafts` folder, or an unambiguous conventional
+Drafts/Brouillons folder. It never creates a folder or falls back to INBOX.
+
+The receipt contains account, folder, Message-ID, qualified ID and SHA-256.
+Keep it private. Sending requires a separate policy decision and a unique,
+unchanged draft with that ID and digest. An edit, a missing draft or server
+rewriting of MIME bytes requires a new review. On SMTP success, cleanup uses
+only UID EXPUNGE when UIDPLUS is available. If `draft_removed` is false, the
+message was still submitted. Check the mailbox before any retry, including
+after an interrupted save or send. Each save appends a separate draft.
+
 ## Policy and human confirmation
 
 Mail transport credentials can have full mailbox rights. The policy gate controls
@@ -336,7 +360,7 @@ The built-in `agent-safe` profile is active even before a policy file exists:
 | Actions | Default |
 | --- | --- |
 | list, get, sync, search, inbox, threads, watch, export, draft, attachment list/save, message save | `allow` |
-| attachment overwrite, message overwrite | `confirm` |
+| draft_save, draft_send, attachment overwrite, message overwrite | `confirm` |
 | mark read/unread, move, archive, trash, send, reply, forward | `confirm` |
 | permanent delete | `deny` |
 
@@ -359,9 +383,9 @@ mailsplice policy edit --account personal --action send --decision confirm
 ```
 
 Policy files are strict and fail closed: unknown actions, unknown fields, missing
-defaults and invalid decisions stop the operation. Version 1 policies are
-migrated safely in memory for the new local-file actions; the original file is
-left untouched until the user explicitly edits or initializes policy version 2.
+defaults and invalid decisions stop the operation. Version 1 and 2 policies migrate in memory.
+Version 3 adds separate rules for remote drafts. Older policies never grant
+either write without confirmation. Existing files are unchanged until edited.
 
 ### Approval flow
 
@@ -418,7 +442,7 @@ hard security boundary is required.
 | Local index | `sync`, `inbox`, `search`, `threads`, `thread`, `export` |
 | Analysis | `triage message`, `triage thread` |
 | Compose | `send --dry-run`, `reply --dry-run`, `send prepare`, `reply prepare` |
-| Write | `send`, `reply`, `forward`, `mark`, `move`, `archive`, `trash`, `delete` |
+| Write | `draft save`, `draft send`, `send`, `reply`, `forward`, `mark`, `move`, `archive`, `trash`, `delete` |
 | Control | `policy`, `approvals`, `operations`, `doctor` |
 
 All diagnostics go to stderr. JSON and JSONL data go to stdout so an agent can

@@ -127,3 +127,29 @@ func TestInvalidPolicyFailsClosed(t *testing.T) {
 		t.Fatal("expected invalid policy to fail")
 	}
 }
+
+func TestRemoteDraftMigration(t *testing.T) {
+	cfg := AgentSafe()
+	cfg.Version = 2
+	delete(cfg.Defaults, ActionDraftSave)
+	delete(cfg.Defaults, ActionDraftSend)
+	cfg.Defaults[ActionSend] = Allow
+	cfg.Accounts["limited"] = map[Action]Decision{ActionDraft: Deny, ActionSend: Deny}
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "v2.yaml")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []Action{ActionDraftSave, ActionDraftSend} {
+		if got.Defaults[a] != Confirm || got.Accounts["limited"][a] != Deny {
+			t.Fatalf("unsafe migration for %s", a)
+		}
+	}
+}

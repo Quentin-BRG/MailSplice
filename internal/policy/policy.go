@@ -24,7 +24,7 @@ const (
 )
 
 const (
-	CurrentVersion = 2
+	CurrentVersion = 3
 
 	ActionList            Action = "list"
 	ActionGet             Action = "get"
@@ -34,6 +34,8 @@ const (
 	ActionWatch           Action = "watch"
 	ActionExport          Action = "export"
 	ActionDraft           Action = "draft"
+	ActionDraftSave       Action = "draft_save"
+	ActionDraftSend       Action = "draft_send"
 	ActionMarkRead        Action = "mark_read"
 	ActionMarkUnread      Action = "mark_unread"
 	ActionMove            Action = "move"
@@ -57,10 +59,12 @@ var legacyActions = []Action{
 	ActionForward,
 }
 
-var actions = append(append([]Action(nil), legacyActions...),
+var v2Actions = append(append([]Action(nil), legacyActions...),
 	ActionAttachmentList, ActionAttachmentSave, ActionAttachmentWrite,
 	ActionMessageSave, ActionMessageWrite,
 )
+
+var actions = append(append([]Action(nil), v2Actions...), ActionDraftSave, ActionDraftSend)
 
 var actionSet = func() map[Action]bool {
 	result := make(map[Action]bool, len(actions))
@@ -122,7 +126,12 @@ func Load(path string) (Config, error) {
 		if err := validateForActions(cfg, 1, legacyActions); err != nil {
 			return Config{}, fmt.Errorf("invalid policy (fail-closed): %w", err)
 		}
-		cfg = migrateV1(cfg)
+		cfg = migrateV2(migrateV1(cfg))
+	case 2:
+		if err := validateForActions(cfg, 2, v2Actions); err != nil {
+			return Config{}, fmt.Errorf("invalid policy (fail-closed): %w", err)
+		}
+		cfg = migrateV2(cfg)
 	case CurrentVersion:
 		if err := Validate(cfg); err != nil {
 			return Config{}, fmt.Errorf("invalid policy (fail-closed): %w", err)
@@ -202,7 +211,7 @@ func validateRules(prefix string, rules map[Action]Decision, allowed map[Action]
 
 func migrateV1(cfg Config) Config {
 	legacy := cfg
-	cfg.Version = CurrentVersion
+	cfg.Version = 2
 	cfg.Defaults = cloneRules(cfg.Defaults)
 	addFileReadDefaults(cfg.Defaults,
 		legacy.Defaults[ActionGet], legacy.Defaults[ActionExport],
@@ -217,6 +226,20 @@ func migrateV1(cfg Config) Config {
 		migratedAccounts[account] = migrated
 	}
 	cfg.Accounts = migratedAccounts
+	return cfg
+}
+
+// Preview permissions never grant writes. Carry forward stricter account rules.
+func migrateV2(cfg Config) Config {
+	cfg.Version = CurrentVersion
+	add := func(rules map[Action]Decision, account string) {
+		rules[ActionDraftSave] = stricterDecision(Confirm, legacyEffective(cfg, ActionDraft, account))
+		rules[ActionDraftSend] = stricterDecision(Confirm, legacyEffective(cfg, ActionSend, account), legacyEffective(cfg, ActionGet, account))
+	}
+	add(cfg.Defaults, "")
+	for name, rules := range cfg.Accounts {
+		add(rules, name)
+	}
 	return cfg
 }
 

@@ -43,3 +43,9 @@ type Writer interface {
 	Move(ctx context.Context, id, destMailbox string) error
 	MarkRead(ctx context.Context, id string, read bool) error
 }
+
+// DraftStore is optional. SendDraft reports cleanup separately from SMTP success.
+type DraftStore interface {
+	SaveDraft(ctx context.Context, configuredFolder string, raw []byte) (string, error)
+	SendDraft(ctx context.Context, configuredFolder string, receipt schema.DraftReceipt) (removed bool, err error)
+}
